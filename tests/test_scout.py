@@ -528,7 +528,40 @@ def test_non_employer_hosts_and_client_rendered_boards(store, monkeypatch):
     assert [u for u in reader.reads if u != ROOT and 'api.lever.co' not in u] == [links[-1]]
     monkeypatch.setattr('core.scout_sources.public_url', lambda url: url)
     monkeypatch.setattr(PublicReader, 'render', lambda self, url: ('rendered', url, []))
-    assert PublicReader().read('https://jobs.careers.gov.sg/?q=intern')[0] == 'rendered'
+    assert PublicReader().read('https://www.careers.gov.sg/join-us/early-careers/')[0] == 'rendered'
+
+
+def test_public_feeds_replace_board_pages(monkeypatch):
+    monkeypatch.setattr('core.scout_sources.public_url', lambda url: url)
+    monkeypatch.setattr(PublicReader, 'render', lambda self, url: ('rendered', url, []))
+    intern = {'id': '1/a', 'name': 'Policy Intern', 'agency': 'MOF', 'department': 'Policy', 'jobSource': 'hrp',
+              'experienceLevels': ['0 - 1 year'], 'closeAt': '$undefined', 'isAvailable': True,
+              'closingTimestamp': 1795968000000, 'activityTimestamp': 253402214400000}
+    senior = {**intern, 'id': '2/b', 'name': 'Director', 'experienceLevels': ['> 10 years']}
+    closed = {**intern, 'id': '3/c', 'isAvailable': False}
+    flight = json.dumps({'jobs': [intern, senior, closed]}, separators=(',', ':'))
+    mcf = 'https://www.mycareersfuture.gov.sg/job/it/data-intern-' + 'f' * 32
+    job = {'title': 'Data Intern', 'description': '<p>Analyse <b>data</b></p>', 'metadata': {'jobDetailsUrl': mcf}}
+    pages = {
+        'https://jobs.careers.gov.sg/?e=0+-+1+year': f'<script>self.__next_f.push([1,{json.dumps(flight)}])</script>',
+        'https://api.mycareersfuture.gov.sg/v2/jobs?search=intern&sortBy=new_posting_date&limit=100&page=0': json.dumps({'results': [job]}),
+        'https://api.mycareersfuture.gov.sg/v2/jobs/' + 'f' * 32: json.dumps(job),
+    }
+    monkeypatch.setattr('core.scout_sources.public_get', lambda url, limit=0: pages[url])
+
+    reader = PublicReader()
+    final, _, links = reader.read('https://jobs.careers.gov.sg/?e=0+-+1+year', listing=True)
+    assert links == ['https://jobs.careers.gov.sg/jobs/hrp/1/a']
+    _, text, _ = reader.read(links[0])  # verified from the feed record, no page load
+    assert 'Policy Intern' in text and '$undefined' not in text
+    assert '"closingDate": "2026-11-30"' in text and 'activityDate' not in text
+    assert reader.read('https://jobs.careers.gov.sg/jobs/hrp/9/z')[0] == 'rendered'  # unlisted job: the page
+
+    assert reader.read('https://www.mycareersfuture.gov.sg/search?search=intern', listing=True)[2] == [mcf]
+    _, text, _ = PublicReader().read(mcf)  # a posting found elsewhere comes from the job API
+    assert 'Analyse data' in text and '<p>' not in text
+    pages.clear()  # feed down: fall back to the page
+    assert PublicReader().read(mcf)[0] == 'rendered'
 
 
 def test_scout_reads_in_one_isolated_visible_browser_and_cleans_up(scout_browser):

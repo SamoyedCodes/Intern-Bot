@@ -3,9 +3,10 @@ import ipaddress
 import json
 import re
 import socket
+from datetime import datetime, timedelta, timezone
 from email.message import Message
 from html.parser import HTMLParser
-from urllib.parse import urlencode, urljoin, urlsplit, unquote
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, unquote
 from urllib.request import Request, build_opener
 
 from core.automation.assistant import NoRedirect
@@ -41,7 +42,7 @@ MOF | https://www.mof.gov.sg/careers
 CCS (formerly CCCS) | https://www.ccs.gov.sg/about-ccs/careers/opportunities/
 IBF | https://www.ibf.org.sg/youngtalent/ytp-aif
 SGX | https://careers.sgx.com/search/?q=intern
-Careers@Gov | https://www.careers.gov.sg/join-us/early-careers/
+Careers@Gov | https://jobs.careers.gov.sg/?e=0+-+1+year
 MyCareersFuture | https://www.mycareersfuture.gov.sg/search?search=intern&sortBy=new_posting_date&page=0
 NUS | https://nus.edu.sg/cfg/students/jobs-internships
 NTU | https://www.ntu.edu.sg/education/career-guidance-industry-collaborations
@@ -153,9 +154,79 @@ def discover(cfg, query, brave_key=""):
         raise ValueError("Web search unavailable for this model or key. Direct sources were still checked. Add a Brave key or choose a search-capable model.") from None
 
 
+def public_get(url, limit=MAX_BYTES):
+    """Plain GET of a known public endpoint, identified as Scout. Redirects are refused."""
+    request = Request(public_url(url), headers={"User-Agent": "Intern-Bot Opportunity Scout/1.0"})
+    with build_opener(NoRedirect()).open(request, timeout=30) as response:
+        raw = response.read(limit + 1)
+        charset = response.headers.get_content_charset() or "utf-8"
+    if len(raw) > limit:
+        raise ValueError("The feed exceeded the scan limit.")
+    return raw.decode(charset, errors="replace")
+
+
+def html_text(html):
+    parser = PostingHTML("https://example.invalid/")
+    parser.feed(html or "")
+    return parser.text
+
+
+def mycareersfuture_search(match):
+    query = dict(parse_qsl(urlsplit(match.string).query))
+    data = json.loads(public_get("https://api.mycareersfuture.gov.sg/v2/jobs?" + urlencode(
+        {"search": query.get("search", "intern"), "sortBy": query.get("sortBy", "new_posting_date"), "limit": 100, "page": 0})))
+    jobs = [job for job in data.get("results", []) if job.get("metadata", {}).get("jobDetailsUrl")]
+    return [(job["metadata"]["jobDetailsUrl"], {**job, "description": html_text(job.get("description"))}) for job in jobs]
+
+
+def mycareersfuture_job(match):
+    job = json.loads(public_get("https://api.mycareersfuture.gov.sg/v2/jobs/" + match["uuid"]))
+    return [(match.string, {**job, "description": html_text(job.get("description"))})]
+
+
+def careers_gov_listing(match):
+    """The board embeds every open job in its Next.js payload; single job pages refuse plain clients."""
+    html = public_get(match.string, limit=8_000_000)
+    flight = "".join(json.loads(chunk) for chunk in re.findall(r'self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)', html))
+    # The board's own filters: q (keywords), d (departments) and e (experience levels), ';'-separated.
+    query = dict(parse_qsl(urlsplit(match.string).query))
+    words = query.get("q", "").lower()
+    departments, levels = ({v for v in query.get(k, "").split(";") if v} for k in ("d", "e"))
+    jobs, decoder = [], json.JSONDecoder()
+    for start in re.finditer(r'\{"id":"', flight):
+        try:
+            job = decoder.raw_decode(flight, start.start())[0]
+        except ValueError:
+            continue
+        if not {"agency", "jobSource"} <= job.keys() or not job.get("isAvailable", True):
+            continue
+        if (words and words not in f"{job.get('name')} {job['agency']} {job.get('department')}".lower()
+                or departments and job.get("department") not in departments
+                or levels and not levels & set(job.get("experienceLevels") or [])):
+            continue
+        job = {k: v for k, v in job.items() if v != "$undefined"}
+        # Epoch milliseconds can't be quoted as evidence; lead with Singapore dates (year 9999 means no closing date).
+        sg = timezone(timedelta(hours=8))
+        job = {k.replace("Timestamp", "Date"): datetime.fromtimestamp(job[k] / 1000, sg).date().isoformat()
+               for k in ("activityTimestamp", "closingTimestamp") if isinstance(job.get(k), int) and job[k] < 4e12} | job
+        jobs.append((f"https://jobs.careers.gov.sg/jobs/{job['jobSource']}/{job['id']}", job))
+    return jobs
+
+
+# Public data feeds, read instead of rendering a board's pages. Each reader gets a match on the canonical URL and
+# returns (public posting link, job record) pairs: many for a listing, one for a single posting.
+# To add a board, write a reader and list its URL pattern here.
+FEEDS = [
+    (re.compile(r"https://www\.mycareersfuture\.gov\.sg/search(?:\?|$)"), mycareersfuture_search),
+    (re.compile(r"https://www\.mycareersfuture\.gov\.sg/job/.*-(?P<uuid>[0-9a-f]{32})(?:\?|$)"), mycareersfuture_job),
+    (re.compile(r"https://jobs\.careers\.gov\.sg/(?:\?|$)"), careers_gov_listing),
+]
+
+
 class PublicReader:
     def __init__(self):
         self.playwright = self.browser = self.context = None
+        self.records = {}  # posting link -> record from a feed, so verifying a listed job needs no page load
 
     def close(self):
         try:
@@ -169,6 +240,21 @@ class PublicReader:
                 self.playwright = self.browser = self.context = None
 
     def read(self, url, listing=False):
+        url = public_url(url)
+        if url in self.records:
+            return url, "Official board feed\n" + json.dumps(self.records[url], ensure_ascii=False)[:28000], []
+        for pattern, feed in FEEDS:
+            if match := pattern.match(url):
+                try:
+                    jobs = feed(match)
+                except Exception:
+                    break  # Feed changed or is down: the page itself is still worth a try.
+                for link, job in jobs:
+                    self.records[canonical_url(link, supported_only=False)] = job
+                if url in self.records:
+                    return self.read(url)
+                links = list(dict.fromkeys(link for link, _ in jobs))
+                return url, f"Official board feed: {len(links)} open postings.", links
         return self.render(url)
 
     def render(self, url):
