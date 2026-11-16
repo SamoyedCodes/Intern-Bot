@@ -92,6 +92,20 @@ def test_a_paragraph_long_saved_answer_does_not_widen_the_answer_dialog(window):
     assert details.cards[0].same.count() == 2
     assert details.minimumSizeHint().width() < 900
 
+def test_a_narrowed_answer_dialog_keeps_every_card_inside_the_view(window):
+    """The cards scroll only vertically: a viewport narrower than them would clip the wording and the combo arrows."""
+    question = 'Would you require any special arrangement if you are shortlisted for an interview? (Please note that if you have indicated yes, ' * 2
+    run = ApplicationRun(company='Example', job_url=URL, profile_snapshot=ApplicantProfile(), status='needs_input',
+                         interventions=[InterventionRequest(kind='answer', message='', question=question, required=True, field_kind='select', options=['Yes', 'No']),
+                                        InterventionRequest(kind='answer', message='', question='What is your degree?', required=True)])
+    details = RunDetailsDialog(window.store, run)
+    details.show()
+    details.resize(300, 700)
+    QApplication.processEvents()
+    assert details.scroll.widget().width() <= details.scroll.viewport().width()
+    details.close()
+
+
 def test_a_reworded_question_joins_a_saved_answer_and_the_wording_can_be_removed(window, monkeypatch):
     run = ApplicationRun(company='Example', job_url=URL, profile_snapshot=ApplicantProfile(), status='needs_input',
                          interventions=[InterventionRequest(kind='answer', message='', question='What is your intended period of internship?')])

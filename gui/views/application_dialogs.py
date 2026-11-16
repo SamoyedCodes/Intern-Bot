@@ -502,11 +502,18 @@ class RunDetailsDialog(QDialog):
             column.addWidget(card)
             self.cards.append(card)
         column.addStretch()
+        # Saved answers can be paragraphs; size the lists by a short width, not their longest item, or the dialog outgrows the screen.
+        # Before setWidget: it measures the cards, and a combo caches that first minimum width through later policy changes.
+        for combo in cards.findChildren(QComboBox):
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(30)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.scroll.setFrameShape(QFrame.NoFrame)
         self.scroll.setWidget(cards)
+        # With no horizontal scrollbar, a viewport narrower than the cards clips their right edge (wording, combo arrows); stop the dialog shrinking there.
+        self.scroll.setMinimumWidth(cards.minimumSizeHint().width() + self.scroll.verticalScrollBar().sizeHint().width())
         layout.addWidget(self.scroll, 1)
         self.notice = MessageBar()
         layout.addWidget(self.notice)
@@ -555,10 +562,6 @@ class RunDetailsDialog(QDialog):
         self.save_btn.clicked.connect(self.save_answers)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
-        # Saved answers can be paragraphs; size the lists by a short width, not their longest item, or the dialog outgrows the screen.
-        for combo in self.findChildren(QComboBox):
-            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            combo.setMinimumContentsLength(30)
         self.update_progress()
 
     def request(self, question):
