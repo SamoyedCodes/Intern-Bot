@@ -184,3 +184,40 @@ async def test_login_that_loses_the_job_returns_through_the_original_listing(fre
     assert returns == [True] and signed_in
     assert await bridge.page.locator('#fName').input_value() == 'Ada'
 
+
+
+# ByteDance as seen live: joinbytedance.com lists the job, its header's "Apply" is a guide, and "Apply to this job" opens the form
+# on jobs.bytedance.com, which shows its sign-in in place (Sign in and the agreement box sit outside the form) until you are signed in.
+async def test_a_bytedance_listing_reaches_its_form_through_a_sign_in_you_complete(fresh_context, store):
+    from tests.support import FIXTURES
+    listing, apply = 'https://joinbytedance.com/search/42', 'https://jobs.bytedance.com/en/resume/42/apply'
+    signed_in = False
+    async def serve(route):
+        if route.request.url == listing:
+            body = ('<h1>Product Intern</h1><a href="https://jobs.bytedance.com/en/position/application"><button type="button">Apply</button></a>'
+                    + f'<a target="_blank" href="{apply}"><button type="button">Apply to this job</button></a>' * 2)
+        elif signed_in:
+            body = (FIXTURES / 'bytedance.html').read_text()
+        else:
+            body = '''<script>history.replaceState(null, '', '/en/login?redirect_path=%2Fresume%2F42%2Fapply')</script><div class="emailLogin-formWrap">
+                <form><input id="email" placeholder="Email"><input id="password" type="password" placeholder="Password"><button type="button">Forgot password?</button></form>
+                <button type="button">Sign in</button><button type="button">Create account</button><input type="checkbox" class="atsx-checkbox-input"></div>'''
+        await route.fulfill(body=body, content_type='text/html')
+    await fresh_context.route('**/*', serve)
+    page = await fresh_context.new_page()
+    run = ApplicationRun(job_url=listing)
+    journey = ApplicationJourney(run, page)
+    await journey.install()
+    bridge = ExtensionBridge(page, run.id)
+    bridge.journey = journey
+    service = SimpleNamespace(store=store, hosts={}, journeys={run.id: journey})
+    service.describe = lambda r, p: AutomationService.describe(service, r, p)
+    problem, _ = await AutomationService.open_job(service, run, page)
+    assert problem == '' and (run.listing_url, run.job_url) == (listing, apply)
+    await ApplicationEngine(store).start(run, profile_for('bytedance'), bridge)
+    assert '/en/login' in page.url and 'unfamiliar sign-in form' in run.interventions[-1].message
+    assert await page.locator('#email').input_value() == '' and not store._vault().logins.items
+    signed_in = True
+    await page.goto(apply)
+    assert journey.permits(page.url)
+    assert [m['adapter']['id'] for m in (await bridge.discover())['matches']] == ['bytedance']

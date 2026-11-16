@@ -49,6 +49,7 @@ CONTROLS = {
     'internsg': None,
     'formsg': None,
     'eightfold-pcs': None,
+    'bytedance': '<button type="button" data-test="applyResumeBtn">Submit Application</button>',
 }
 # These vendor branches hand continuation to the user instead of offering an action.
 HANDOFF_SITES = {'sap-successfactors', 'jazzhr', 'freshteam', 'pinpoint'}

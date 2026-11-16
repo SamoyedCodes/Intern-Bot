@@ -65,6 +65,12 @@ def test_job_identity_keeps_the_job_selecting_query(first, second):
     ('https://form.gov.sg.evil.test/69a67aa7025e945921ba2b88', ''),
     ('https://careers.micron.com/careers/apply?pid=45489125', 'Eightfold'),
     ('https://careers.micron.com/careers/job/45489125', ''),  # The posting: its Apply Now link leads to the form.
+    ('https://jobs.bytedance.com/en/resume/7634521917428910341/apply', 'ByteDance'),
+    ('https://jobs.bytedance.com/en/login?redirect_path=%2Fresume%2F7634521917428910341%2Fapply', 'ByteDance'),  # Its sign-in: same employer.
+    ('https://jobs.bytedance.com/en/position/7634521917428910341/detail', ''),  # A posting, which redirects to joinbytedance.com.
+    ('https://jobs.bytedance.com/en/position/application', ''),  # The header's "Apply": a guide, not an application.
+    ('https://joinbytedance.com/search/7634521917428910341', ''),  # The listing: its Apply link leads to the form.
+    ('https://jobs.bytedance.com.evil.test/en/resume/1/apply', ''),
     ('https://careers.example.test/job/1', ''),
     ('https://boards.greenhouse.io.evil.test/example/jobs/1', ''),
     ('https://jobs.lever.co.evil.test/example/1', ''),

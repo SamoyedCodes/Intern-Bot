@@ -29,5 +29,12 @@
       "^https://[^/]+/careers/apply\\?(?:[^#]*&)?pid=\\d+"
     ],
     "receipt": "Thank you for your application"
+  },
+  {
+    "id": "bytedance",
+    "name": "ByteDance",
+    "pattern": [
+      "^https://jobs\\.bytedance\\.com/(?!(?:[a-z-]+/)?position/)"
+    ]
   }
 ]
