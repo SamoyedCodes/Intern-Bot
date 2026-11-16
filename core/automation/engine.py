@@ -549,7 +549,7 @@ class ApplicationEngine:
                     self.intervene(run, 'Registration was already attempted, but its saved login is missing. Restore the login in 1Password or sign in manually; no new account was created.', 'verification')
                     return False
                 if not self.store.get('auto_create_accounts', self.store.get('auto_create_workday_accounts', False)):
-                    self.intervene(run, 'No login is saved for this employer. Enable automatic account creation under Profile → Employer accounts, or sign in manually.', 'verification')
+                    self.intervene(run, 'No login for this employer is in the Job Sites vault; logins kept in other 1Password vaults are not visible. Move yours there, enable automatic account creation under Profile → Employer accounts, or sign in manually.', 'verification')
                     return False
                 if auth['page'] != 'create':
                     if await self.switch_account_page(run, bridge, create=True):
@@ -567,7 +567,7 @@ class ApplicationEngine:
                 credential = await asyncio.to_thread(self.store._vault().credential, context)
                 if not credential.get('username') or not credential.get('password'):
                     raise RuntimeError('The saved 1Password login could not be read back. No account was submitted.')
-                self.store.record_event(run.id, 'login_saved', run.stage, f'Saved a new login for {context.tenant} in 1Password.')
+                self.store.record_event(run.id, 'login_saved', run.stage, f'No login for {context.tenant} was in the Job Sites vault (other 1Password vaults are not visible), so a new one was saved there.')
                 self.account_credential = credential
                 self.checkpoint(run)
             state = credential.get('state', 'verified')

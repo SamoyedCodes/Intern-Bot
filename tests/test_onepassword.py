@@ -61,6 +61,12 @@ def test_duplicate_logins_need_selection_even_when_one_was_created_by_the_bot():
     selected.item_id = 'b'
     assert logins(fake).credential(selected)['username'] == 'bot'
     selected.item_id = 'deleted'
+    with pytest.raises(RuntimeError, match='More than one login'):
+        logins(fake).credential(selected)
+    # The remembered login is gone (deleted, or replaced by one moved in from another vault): the one that matches is used.
+    fake.items.pop()
+    assert logins(fake).credential(selected)['username'] == 'old' and selected.item_id == 'a'
+    fake.items.clear()
     with pytest.raises(RuntimeError, match='associated 1Password login is missing'):
         logins(fake).credential(selected)
 

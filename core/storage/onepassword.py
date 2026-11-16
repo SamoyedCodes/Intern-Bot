@@ -58,7 +58,9 @@ class OnePasswordLogins:
         items = [i for i in json.loads(self.op("item", "list", "--vault", VAULT, "--categories", "Login", "--format", "json") or "[]")
                  if any(self._matches(account, u.get("href", ""), i) for u in i.get("urls") or [])]
         if account.item_id:
-            items = [i for i in items if i["id"] == account.item_id]
+            # A login that was deleted, or moved in from another vault (which gives it a new id), no longer answers to the
+            # remembered id; whatever still matches this employer takes its place.
+            items = [i for i in items if i["id"] == account.item_id] or items
             if not items:
                 raise RuntimeError("The associated 1Password login is missing or belongs to another tenant. Check its website address in Job Sites before resuming.")
         if len(items) > 1:
