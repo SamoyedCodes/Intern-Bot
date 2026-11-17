@@ -2,30 +2,41 @@
 import asyncio
 import re
 import secrets
+import time
 from urllib.parse import urlsplit
 
 
 class ExtensionBridge:
+    # ponytail: a request slower than this stops holding the form; the engine's read-back still catches a save that had not landed.
+    PENDING_SECONDS = 10
+
     def __init__(self, page, run_id):
         self.page = page
         self.run_id = run_id
         self.binding = None
         self.worker_url = next((worker.url for worker in page.context.service_workers if worker.url.startswith('chrome-extension://')), '')
-        self.pending = set()
+        self.requests = {}  # the employer's requests in flight → when each started
         self.journey = None
         self.last_form = None  # (url, scanned fields) of the latest scan, for the event log
         self._listen(page)
 
     def _listen(self, page):
         page.on('request', self._request_started)
-        page.on('requestfinished', lambda request: self.pending.discard(request))
-        page.on('requestfailed', lambda request: self.pending.discard(request))
+        page.on('requestfinished', lambda request: self.requests.pop(request, None))
+        page.on('requestfailed', lambda request: self.requests.pop(request, None))
+
+    @property
+    def pending(self):
+        """Requests still holding the form. One that never reports back (a long poll, a fetch cut off mid-flight) stops counting
+        after PENDING_SECONDS, so it cannot keep a section waiting until the run gives up."""
+        fresh = time.monotonic() - self.PENDING_SECONDS
+        return {request for request, at in self.requests.items() if at > fresh}
 
     def sync_page(self):
         if self.journey and self.page != self.journey.page:
             self.page = self.journey.page
             self.binding = None
-            self.pending.clear()
+            self.requests.clear()
             self._listen(self.page)
 
     def _request_started(self, request):
@@ -36,7 +47,7 @@ class ExtensionBridge:
         if request.method == 'POST' and (url.hostname or '').endswith('.myworkdayjobs.com') and re.fullmatch(r'/wday/calypso/cxs/jobapplication/[^/]+/jobapplication/[^/]+/termslockmoment', url.path):
             return
         if request.resource_type in {'document', 'script', 'xhr', 'fetch'} and urlsplit(request.url).hostname in hosts:
-            self.pending.add(request)
+            self.requests[request] = time.monotonic()
 
     async def command(self, command, payload=None, binding=None):
         self.sync_page()

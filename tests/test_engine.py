@@ -90,7 +90,8 @@ async def test_an_unconfirmed_submission_is_never_retried(context, store, monkey
 
 
 @pytest.mark.parametrize('stop, status', [('pause', 'needs_input'), ('cancel', 'cancelled')])
-async def test_stopping_a_waiting_adapter_blocks_late_writes(context, store, stop, status):
+async def test_stopping_a_waiting_adapter_blocks_late_writes(context, store, stop, status, monkeypatch):
+    monkeypatch.setattr(engine_module, 'DIRECT_FILL', set())  # The extracted script, as on Workday: it waits for its form.
     page = await open_fixture(context, 'greenhouse', greenhouse().replace('id="application"', 'id="loading"'))
     run = ApplicationRun(job_url=page.url, approved_review={'Documents': ''})
     engine, bridge = ApplicationEngine(store), ExtensionBridge(page, run.id)
@@ -150,6 +151,8 @@ async def test_only_employer_requests_hold_a_section_open(context):
     await page.evaluate("() => { for (const url of ['https://www.linkedin.com/li/track', '/wday/save', '/wday/calypso/cxs/jobapplication/test/jobapplication/draft/termslockmoment']) fetch(url, {method: 'POST'}).catch(() => {}) }")
     await until(lambda: len(hung) == 3)
     assert [r.url.rsplit('/', 2)[-2:] for r in bridge.pending] == [['wday', 'save']]
+    bridge.PENDING_SECONDS = 0  # A request that never reports back stops holding the form.
+    assert not bridge.pending
     for route in hung:
         await route.abort()
     await page.close()
@@ -256,11 +259,45 @@ async def test_conditional_fields_rerenders_and_a_late_enabled_submit(context, s
 
 
 async def test_an_unrecognized_form_hands_off_within_a_bounded_wait(context, store, monkeypatch):
+    monkeypatch.setattr(engine_module, 'DIRECT_FILL', set())  # The extracted script, as on Workday: it waits for its form.
     monkeypatch.setattr(ApplicationEngine, 'SECTION_POLLS', 20)
     page = await open_fixture(context, 'greenhouse', '<h1>Unrecognized form</h1>')
     run = await asyncio.wait_for(apply(store, page, ApplicationRun(job_url=page.url)), 25)
     assert run.status == 'needs_input' and not run.submission_attempted
     assert 'bounded wait' in run.interventions[-1].message
+
+
+async def test_a_direct_fill_waits_for_a_late_form_and_refills_values_it_dropped(context, store):
+    # Like Ashby live: the form renders after the page, and discards what is written into it during its first second.
+    late = greenhouse().replace('<form', '<form hidden').replace('</body>', '') + """<script>setTimeout(() => document.querySelector('form').hidden = false, 1500);
+      const until = Date.now() + 2500; document.addEventListener('input', e => { if (Date.now() < until) setTimeout(() => e.target.value = '', 50) }, true)</script>"""
+    page = await open_fixture(context, 'greenhouse', late)
+    run = await apply(store, page, ApplicationRun(job_url=page.url))
+    assert run.status == 'ready_for_review', run.interventions
+    assert await page.locator('#first_name').input_value() == 'Ada'
+    kinds = [e['kind'] for e in store.events(run.id)]
+    assert 'refilled' in kinds and 'adapter_stalled' not in kinds  # The extracted script never ran.
+
+
+async def test_a_page_that_never_goes_quiet_is_verified_by_reading_it_twice(context, store, monkeypatch):
+    monkeypatch.setattr(ApplicationEngine, 'SECTION_POLLS', 20)
+    # Like a chat widget or a countdown: the DOM changes forever, so the quiet the engine waits for never comes.
+    page = await open_fixture(context, 'greenhouse', greenhouse() + "<script>setInterval(() => document.body.appendChild(document.createElement('i')).remove(), 50)</script>")
+    run = await apply(store, page, ApplicationRun(job_url=page.url))
+    assert run.status == 'ready_for_review', run.interventions
+    assert [e['note'] for e in store.events(run.id) if e['kind'] == 'wait_timeout'] == ['The page never went quiet (it kept changing); the section was verified by reading it twice instead.']
+
+
+async def test_a_command_the_page_never_answers_is_retried_then_reported_as_a_timeout(context, store):
+    class Silent(ExtensionBridge):
+        async def discover(self, recipes=()):
+            raise TimeoutError
+    page = await open_fixture(context, 'greenhouse', greenhouse())
+    run = ApplicationRun(job_url=page.url)
+    run = await ApplicationEngine(store).start(run, profile_for('greenhouse'), Silent(page, run.id))
+    assert run.interventions[-1].kind == 'browser' and 'did not answer in time' in run.interventions[-1].message
+    assert sum(e['kind'] == 'retried' for e in store.events(run.id)) == 2
+    assert engine_module.failure(Exception('Error: Local adapter command failed (Expired action). Reopen')) == 'Exception: Expired action'
 
 
 REVIEW_PAGE = '''<script>window.submissions=0;function review(){const value=document.querySelector('input').value;document.body.innerHTML=`<div data-automation-id="reviewJobApplicationPage"><dl><dt>First Name</dt><dd>${VALUE}</dd><dt>Last Name</dt><dd>Example</dd><dt>Email</dt><dd>ada@example.test</dd></dl><button type="button" data-automation-id="bottom-navigation-next-button" onclick="window.submissions++;document.body.innerHTML='<h1>Application submitted</h1>'">Submit Application</button></div>`;}</script>'''
@@ -580,7 +617,8 @@ async def test_the_greenhouse_adapter_opens_dropdowns_with_a_press_and_never_wai
         assert await page.locator('.x-singleValue').count() == 0
 
 
-async def test_a_stalled_adapter_is_finished_directly_from_approved_values(context, store):
+async def test_a_stalled_adapter_is_finished_directly_from_approved_values(context, store, monkeypatch):
+    monkeypatch.setattr(engine_module, 'DIRECT_FILL', set())  # The extracted script, as on Workday: it waits for its form.
     # The adapter waits for a form that never appears; after its time limit the profile and approved answers are filled without it.
     page = await open_fixture(context, 'greenhouse', greenhouse(extra=REACT_SELECT).replace('id="application"', 'id="loading"'))
     run = ApplicationRun(job_url=page.url)
@@ -590,7 +628,8 @@ async def test_a_stalled_adapter_is_finished_directly_from_approved_values(conte
     assert await page.locator('.x-singleValue').inner_text() == 'Acknowledged'
     assert all(f.disposition == 'verified' for f in run.fields.values()) and len(run.fields) == 4
     assert 'adapter_stalled' in [e['kind'] for e in store.events(run.id)]
-    assert 'continuation control' in run.interventions[-1].message and not await page.evaluate('Boolean(window.submissions)')
+    # The direct fill finds the form's own Submit, which the stalled script never proposed; nothing is sent without approval.
+    assert run.status == 'ready_for_review' and not await page.evaluate('Boolean(window.submissions)')
 
 
 async def test_workday_fills_singapore_eligibility_citizenship_and_nationality(context, store):

@@ -41,7 +41,7 @@ async def test_unavailable_authentication_button_never_clicks(context, store, st
     if stop:
         await bridge.stop()
         await page.locator('button').evaluate('e => e.disabled=false')
-    with pytest.raises(Exception, match='Local adapter command failed'):
+    with pytest.raises(Exception, match=r'Local adapter command failed \(Authentication (stopped|button did not become ready)\)'):
         await task
     assert await page.evaluate('window.logins || 0') == 0
 
@@ -84,7 +84,7 @@ async def test_a_job_posting_opens_the_manual_application_once(context, store):
     run = ApplicationRun(job_url=page.url)
     for _ in range(2):
         await ApplicationEngine(store).start(run, ApplicantProfile(), ExtensionBridge(page, run.id))
-        assert 'No login is saved' in run.interventions[-1].message
+        assert 'No login for this employer' in run.interventions[-1].message
     assert await page.evaluate('clicks') == ['apply', 'manual']
 
 
@@ -95,7 +95,7 @@ async def test_a_saved_draft_continues_its_application(context, store):
     page = await open_fixture(context, 'workday', html)
     run = ApplicationRun(job_url=page.url)
     await ApplicationEngine(store).start(run, ApplicantProfile(), ExtensionBridge(page, run.id))
-    assert 'No login is saved' in run.interventions[-1].message
+    assert 'No login for this employer' in run.interventions[-1].message
     assert await page.evaluate('clicks') == ['continue']
 
 

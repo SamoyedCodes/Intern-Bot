@@ -18,6 +18,7 @@ from core.automation.privacy import configure_privacy
 from core.automation.fields import FormField, form_snapshot
 from core.automation.recipes import recipe_for, save_recipe
 from core.storage.onepassword import AmbiguousLogins
+from playwright.async_api import Error as PlaywrightError
 
 ENGINE_VERSION = 'speedyapply-local-2.28.0-v2'
 SIGN_IN_HANDOFF = 'Complete employer sign-in or activation in Chromium, then resume. Saved credentials remain in 1Password; an existing authentication attempt will not be repeated.'
@@ -47,8 +48,21 @@ async def receipt_shown(page, url, recipe=None):
 
 
 CAPTCHA_SEND = "This form ends in a CAPTCHA only you can tick. Tick it and press Submit in Chromium: Intern-Bot marks the application sent when the site confirms it."
+# Extracted-adapter sites the desktop fills itself: each approved value is written straight into its control and dropdowns are
+# picked by choose(), as on every hand-written adapter. The site's extracted script is never started there: it guesses from the
+# profile, and waits out its 20 s limit on any control it cannot find (seen live on Ashby: 21 s a pass).
+# ponytail: one site at a time, each checked on a live posting first. Workday stays out: only its script adds the education,
+# experience and language rows.
+DIRECT_FILL = {'ashby', 'greenhouse'}
 TYPED_KINDS = {'text', 'textarea', 'spinbutton', 'tel', 'email', 'url', 'number', 'date'}
 REJECTED_ACCOUNT = "The employer didn't accept the new account. It may already exist: sign in or reset the password in Chromium, save that login under Profile → Employer accounts, then resume."
+
+
+def failure(exc):
+    """An error's type, with the extension's own fixed wording for why its command failed. Never the whole message: Playwright's
+    can quote what was typed into the form."""
+    found = re.search(r'Local adapter command failed \(([^)]+)\)|Stale application document|Expired application command', str(exc))
+    return type(exc).__name__ + (': ' + (found[1] or found[0]) if found else '')
 
 
 def password_recipe(auth):
@@ -63,6 +77,7 @@ def password_recipe(auth):
 class ApplicationEngine:
     # Bounded polls (~0.1s and 0.25s apart); tests shrink them to fail fast.
     SECTION_POLLS = 210
+    NOISY_POLLS = 30  # Once a page has shown it never goes quiet, later waits on it are short.
     RECEIPT_POLLS = 20
     AUTH_POLLS = 40
     # The page's adapter stops 20 s after it starts, so fills must not wait on a slow AI reply.
@@ -79,6 +94,7 @@ class ApplicationEngine:
         self.retyped = set()  # Fields already retyped with real keystrokes by this engine.
         self.account_credential = None
         self.verification_returned = False
+        self.noisy = False  # This page never goes quiet (it polls or animates): two matching reads stand in for quiet.
 
     def pause(self):
         self._pause = True
@@ -123,7 +139,7 @@ class ApplicationEngine:
             bridge.journey = ApplicationJourney(run, bridge.page)
         self.account_credential = credential
         self.verification_returned = False
-        self._pause = self._cancel = False
+        self._pause = self._cancel = self.noisy = False
         self.recipe = recipe_for(self.store, run.job_url)
         if run.is_submitted:
             return run
@@ -145,278 +161,31 @@ class ApplicationEngine:
             if run.submission_attempted:
                 await self.confirm_submission(run)
                 return run
-            last_advanced_stage = None
-            returned_to_job = False
-            stalls = 0
-            verification_retries = 0
-            repaired = set()  # Sections filled again after an AI repair; each gets one.
-            def stage_of(match, result, fields):
-                section = match['url'] + '|' + (result.get('section') or '|'.join(f.key for f in fields))
-                return match['adapter']['name'] + ':' + hashlib.sha256(section.encode()).hexdigest()[:10]
-            for _ in range(100):
-                if self._pause or self._cancel:
+            for attempt in range(3):
+                try:
+                    await self.sections(run, profile, bridge, config)
                     break
-                bridge.sync_page()
-                if bridge.journey and bridge.journey.blocked_reason:
-                    self.intervene(run, bridge.journey.blocked_reason, 'link')
-                    return run
-                canonical_url(bridge.page.url)
-                permitted = bridge.journey.permits(bridge.page.url) if bridge.journey else application_scope(bridge.page.url) == application_scope(run.job_url)
-                if not permitted:
-                    self.intervene(run, 'The tab left the selected employer. Open the selected application before resuming.')
-                    return run
-                self.recipe = recipe_for(self.store, bridge.page.url)
-                found = await bridge.discover([self.recipe.model_dump()] if self.recipe else [])
-                if self._pause or self._cancel:
-                    return run
-                matches = found.get('matches', [])
-                accounts = [a for a in found.get('accounts', []) if a['account'].get('page')]
-                if accounts:
-                    matches = accounts
-                if not accounts and not matches and run.account and bridge.journey and hasattr(bridge.journey, 'reopen_job') and not returned_to_job:
-                    returned_to_job = True
-                    problem, _ = await bridge.journey.reopen_job()
-                    if problem:
-                        self.intervene(run, problem, 'link')
-                        return run
-                    continue
-                if len(matches) != 1:
-                    self.intervene(run, 'More than one adapter or application frame matched. Choose the application manually.' if matches else 'No supported application form was detected. Open the application form or continue manually.')
-                    return run
-                match = matches[0]
-                canonical_url(match['url'])
-                permitted = bridge.journey.permits(match['url']) if bridge.journey else application_scope(match['url']) == application_scope(run.job_url)
-                if not permitted and match['frame'] != 0 and bridge.binding is None and bridge.journey:
-                    permitted = await bridge.journey.adopt_frame(match['url'])
-                if not permitted:
-                    self.intervene(run, 'The application frame left the selected employer. Inspect the redirect before resuming.')
-                    return run
-                config['adapter'] = match['adapter']['id']
-                config['recipe'] = self.recipe.model_dump() if self.recipe and config['adapter'] == self.recipe.id else None
-                result = await bridge.command('prepare', config, binding=match)
-                if self._pause or self._cancel:
-                    return run
-                fields = [FormField(**f) for f in result['fields']]
-                run.stage = stage_of(match, result, fields)
-                if config['adapter'] == 'account':
-                    if await self.account_step(run, profile, fields, bridge, self.account_credential):
-                        last_advanced_stage = None
-                        continue
-                    return run
-                await self.settle_sign_in(run, found)
-                if result.get('steps'):
-                    run.steps, run.step = result['steps'], result['step']
-                if run.stage == last_advanced_stage:
-                    # Workday saves a step before showing the next one; give the click a few seconds to land.
-                    if stalls < 8:
-                        stalls += 1
-                        await asyncio.sleep(.5)
-                        continue
-                    self.intervene(run, 'The previous continuation did not reach a distinguishable section. Inspect the draft before continuing again.')
-                    return run
-                stalls = 0
-                await self.authorize(run, profile, fields)
-                if any(f.kind == 'password' for f in fields):
-                    if match['adapter']['id'] == 'workday':
-                        if await self.account_step(run, profile, fields, bridge, self.account_credential):
-                            continue
-                    else:
-                        self.intervene(run, SIGN_IN_HANDOFF, 'verification')
-                    return run
-                if fields and (run.login_attempted or run.authentication_attempted):
-                    # An application section without a sign-in form proves the sign-in worked. Workday hides Sign Out in a menu,
-                    # so signed_in alone misses it, and a stale flag would refuse the saved login once the session expires overnight.
-                    run.login_attempted = run.authentication_attempted = False
-                    if self.account_credential and self.account_credential.get('state') != 'verified':
-                        # A new account that opens its application needs no email check (seen on Halliburton's SuccessFactors).
-                        await self.account_state(run, 'verified')
-                    self.checkpoint(run)
-                opened = not fields and (await bridge.command('open_application')).get('opened')
-                if opened == 'ready':
-                    continue  # A native adapter's form rendered after this scan.
-                if opened:
-                    # The job posting or its Start Your Application dialog. Apply Manually skips Workday's resume parser;
-                    # its route (and Continue Application's) can take seconds to load, while Apply opens the dialog in place.
-                    url = bridge.page.url
-                    for _ in range(2 if opened == 'adventureButton' else 40):
-                        await asyncio.sleep(.25)
-                        if bridge.page.url != url:
-                            break
-                    last_advanced_stage = run.stage
-                    continue
-                if not fields and run.account and bridge.journey and hasattr(bridge.journey, 'reopen_job') and not returned_to_job:
-                    returned_to_job = True
-                    problem, _ = await bridge.journey.reopen_job()
-                    if problem:
-                        self.intervene(run, problem, 'link')
-                        return run
-                    continue
-                self.report_phase(run, 'fill')
-                await bridge.command('start')
-                settled = await self.wait_for_section(run, profile)
-                if run.login_attempted or run.authentication_attempted or (self.account_credential or {}).get('state', 'verified') != 'verified':
-                    # SuccessFactors renders Sign Out seconds after its application page is first seen (Halliburton), so look again.
-                    await self.settle_sign_in(run, await bridge.discover([self.recipe.model_dump()] if self.recipe else []))
-                if settled and match['frame'] == 0 and settled['url'] != bridge.page.url and not (self._pause or self._cancel):
-                    # Workday normalizes /apply/applyManually to /apply after rendering the form.
-                    continue
-                if settled and settled.get('expired') and not any(f.kind == 'password' for f in fields) and not (self._pause or self._cancel):
-                    # The site's adapter ran out of time waiting on a control that never appeared, with the rest of the section untouched.
-                    # A fresh runtime, which never starts the adapter, fills every field that has an approved value directly.
-                    result = await bridge.command('prepare', {**config, 'direct': True}, binding=match)
-                    left = [FormField(**f) for f in result['fields']]
-                    if any(f.kind == 'password' for f in left):
-                        # The sign-in form rendered while the adapter waited on an empty page (seen on Acronis's Workday). Filled here, its
-                        # email box got the profile address, which the account flow then refused against a catch-all login.
-                        await bridge.stop()
-                        continue
-                    # The first approved control still empty is where the adapter most likely waited; the log names it to find the cause.
-                    answers = self.store.answers()
-                    stuck = next((f.label for f in left if f.value in ('', False) and f.kind != 'file' and not (f.readonly or f.disabled) and resolve(f, profile, run, answers).value is not None), '')
-                    self.store.record_event(run.id, 'adapter_stalled', run.stage, "The site's adapter stopped partway" + (f' near “{stuck}”' if stuck else '') +
-                                            '; the rest was filled directly from your profile and answers.', self.form_snapshot())
-                    await self.authorize(run, profile, left)
-                    settled = await self.wait_for_section(run, profile)
-                # Each choose stays inside the bridge's command limit; repeat while it still selects approved options or has controls left.
-                for _ in range(20):
-                    if not settled or self._pause or self._cancel:
-                        break
-                    picked = await bridge.command('choose')
-                    # A search that found no exact option still leaves the site busy (seen on Keppel's Workday picker), so it settles first too.
-                    settled = await self.wait_for_section(run, profile)
-                    if not (picked.get('chosen') or picked.get('more')):
-                        break
-                if not settled or self._pause or self._cancel:
-                    return run
-                self.report_phase(run, 'verify')
-                scanned = await bridge.command('scan')
-                fields = [FormField(**f) for f in scanned['fields']]
-                if await self.retype(run, profile, fields):
-                    await asyncio.sleep(.6)  # Let the site re-validate before the section is read back.
-                    scanned = await bridge.command('scan')
-                    fields = [FormField(**f) for f in scanned['fields']]
-                await asyncio.sleep(.35)
-                check = await bridge.command('snapshot')
-                confirmed = [FormField(**f) for f in (await bridge.command('scan'))['fields']]
-                # A change here restarts the section rather than re-reading it: a revealed conditional field or a re-render that
-                # cleared values needs filling, not just verifying.
-                if fields != confirmed or not check['settled'] or bridge.pending or check.get('rebuilt'):
-                    if verification_retries < 3:
-                        verification_retries += 1
-                        await bridge.stop()
-                        await asyncio.sleep(.5)
-                        continue
-                    self.intervene(run, 'The form changed during section verification. Inspect it and resume.', 'validation')
-                    return run
-                verification_retries = 0
-                settled = check
-                # The section named before filling may have been a page still loading or one being left; record what was filled.
-                run.stage = stage_of(match, scanned, fields)
-                if scanned.get('steps'):
-                    run.steps, run.step = scanned['steps'], scanned['step']
-                if any(f.kind == 'password' for f in confirmed):
-                    # A delayed sign-in form must go through the guarded credential flow.
+                except (TimeoutError, PlaywrightError) as exc:
+                    # A command the page did not answer, or a document that navigated away under one. Nothing here needs you:
+                    # the sections start over from whatever the page now shows. A send or sign-in already attempted is never
+                    # repeated (their flags are saved before the click), and after a send nothing is retried at all.
+                    if attempt == 2 or run.submission_attempted or self._pause or self._cancel:
+                        raise
+                    self.store.record_event(run.id, 'retried', run.stage, f'A step failed ({failure(exc)}); starting again from the page as it is now.')
                     await bridge.stop()
-                    continue
-                run.authentication_attempted = False
-                verified = self.verify(run, profile, fields, config)
-                if not verified and config['recipe']:
-                    self.recipe.failures += 1
-                    save_recipe(self.store, self.recipe)
-                    self.store.record_event(run.id, 'recipe_stale', run.stage, 'Some fields on this recipe site could not be filled. If the site changed, teach it again or repair it with AI.', self.form_snapshot())
-                # A field's blocked choice (a typeahead suggestion that isn't the approved answer) is asked with the other questions,
-                # even though its typed text reads back as the answer.
-                asked = {i.field_key for i in run.interventions if i.field_key}
-                # A problem about a control no longer on the page (seen live: one left over between Workday steps) has nothing to answer.
-                present = {f.key for f in fields}
-                problems = [p for p in settled['problems'] if (not p.get('field') or p['field'] in present) and (verified or (p.get('field') and p['field'] not in asked))]
-                for problem in problems:
-                    field = next((f for f in fields if f.key == problem.get('field')), None)
-                    self.intervene(run, problem['message'], problem['kind'], field)
-                if not verified or problems:
-                    await self.list_options(run, profile, fields)
-                    if run.stage not in repaired and await self.repair(run, profile, fields):
-                        # The AI named listed options for questions still open: fill the section again with them, once.
-                        repaired.add(run.stage)
-                        run.intervention_count -= len(run.interventions)
-                        run.interventions = []
-                        await bridge.stop()
-                        continue
-                    return run
-                if settled.get('errors'):
-                    self.intervene(run, 'The application reports validation errors. Correct them before continuing.', 'validation')
-                    return run
-                if not fields and not settled.get("summary"):
-                    # Seen on UOB's Workday after you submitted the application yourself. Only you can confirm it was sent.
-                    if re.search(r"you(?:'|’)ve already applied|you have already applied", await bridge.page.inner_text('body'), re.I):
-                        self.intervene(run, "The employer says you've already applied for this job. If you sent it, press I submitted it.", 'validation')
-                    else:
-                        self.intervene(run, 'No verifiable fields were found in this section. Review the application manually before continuing.')
-                    return run
-                self.checkpoint(run)
-                if self._pause or self._cancel:
-                    return run
-                actions = settled['actions']
-                if len(actions) > 1:
-                    self.intervene(run, 'Several continuation or submission controls are available. Continue manually.')
-                    return run
-                if run.stage not in run.completed_sections:
-                    run.completed_sections.append(run.stage)
-                if actions and actions[0]['kind'] == 'submit':
-                    if not self.verify_review(run, profile, settled.get('summary', [])):
-                        return run
-                    run.status = 'ready_for_review'
-                    from core.automation.review import review_changes, review_values
-                    changed = run.approved_review and review_changes(run.approved_review, review_values(run))
-                    if changed:
-                        # Approval covers exactly what you saw; anything different needs a fresh look.
-                        run.approved_review = {}
-                        message = f'Changed since you approved it: {", ".join(changed[:5])}{" and more" if len(changed) > 5 else ""}. Review the application again before sending.'
-                        run.interventions = [InterventionRequest(kind='validation', message=message)]
-                        self.store.record_event(run.id, 'approval_invalidated', run.stage, message)
-                    if not run.approved_review and not changed and await bridge.page.evaluate(UNSOLVED_CAPTCHA):
-                        # Still ready to approve; this only says how a CAPTCHA form gets sent.
-                        run.interventions = [InterventionRequest(kind='validation', message=CAPTCHA_SEND)]
-                    self.checkpoint(run)
-                    if run.approved_review and not self._pause and not self._cancel:
-                        unconfirmed = self.unconfirmed(run)
-                        if unconfirmed:
-                            self.intervene(run, f'{unconfirmed} answer{"s" if unconfirmed > 1 else ""} filled by AI need your confirmation. Review the application and approve it again.', 'validation')
-                            return run
-                        if config['recipe'] and not self.recipe.receipt:
-                            # Without a known confirmation page a send could never be confirmed, so it isn't attempted.
-                            self.intervene(run, "This site's recipe doesn't know its confirmation page yet. Submit it yourself in Chromium, then press I submitted it.", 'validation')
-                            return run
-                        if await bridge.page.evaluate(UNSOLVED_CAPTCHA):
-                            # A send the site refuses would be recorded as attempted, and it is never repeated.
-                            self.intervene(run, "Tick the CAPTCHA beside Submit in Chromium, then resume and approve the review again. Ticking it just before you approve skips this stop.", 'verification')
-                            return run
-                        run.submission_attempted = True
-                        self.checkpoint(run)
-                        if self._pause or self._cancel:
-                            return run
-                        await bridge.command('action', {'id': actions[0]['id'], 'fields': [f.__dict__ for f in confirmed], 'summary': settled.get('summary', [])})
-                        await self.confirm_submission(run)
-                    return run
-                if not run.auto_advance:
-                    self.intervene(run, 'Section verified. Continue in the browser, then resume to fill the next section.')
-                    return run
-                if not actions:
-                    self.intervene(run, 'Section verified. The adapter did not identify a continuation control; continue in the browser and resume.')
-                    return run
-                last_advanced_stage = run.stage
-                await bridge.command('action', {'id': actions[0]['id'], 'fields': [f.__dict__ for f in confirmed], 'summary': settled.get('summary', [])})
-                await asyncio.sleep(.5)
-            if not self._pause and not self._cancel:
-                self.intervene(run, 'The workflow reached its bounded section limit. Inspect the draft before resuming.')
+                    await asyncio.sleep(.5)
         except asyncio.CancelledError:
             run.status = 'cancelled' if self._cancel else 'needs_input'
             raise
-        except (OSError, ValueError) as exc:
-            self.intervene(run, f'Check the selected profile and document files ({type(exc).__name__}).', 'profile')
         except Exception as exc:
-            message = 'Check the employer receipt; automatic resubmission is disabled.' if run.submission_attempted else 'The document or extension connection changed. Inspect the draft and resume.'
-            self.intervene(run, f'{message} ({type(exc).__name__})')
+            # TimeoutError is an OSError since Python 3.11: a page slow to answer a command is not a missing profile file.
+            if isinstance(exc, (OSError, ValueError)) and not isinstance(exc, TimeoutError):
+                self.intervene(run, f'Check the selected profile and document files ({type(exc).__name__}).', 'profile')
+            else:
+                message = ('Check the employer receipt; automatic resubmission is disabled.' if run.submission_attempted
+                           else 'The page did not answer in time. Resume to try again.' if isinstance(exc, TimeoutError)
+                           else 'The document or extension connection changed. Inspect the draft and resume.')
+                self.intervene(run, f'{message} ({failure(exc)})')
         finally:
             await bridge.stop()
             self.account_credential = None
@@ -433,6 +202,298 @@ class ApplicationEngine:
         return run
 
     resume = start
+
+    async def sections(self, run, profile, bridge, config):
+        """Fill, verify and advance one section after another until the run needs you, reaches review or is sent."""
+        last_advanced_stage = None
+        returned_to_job = False
+        stalls = 0
+        verification_retries = 0
+        repaired = set()  # Sections filled again after an AI repair; each gets one.
+        refilled = set()  # Sections filled again because the form dropped approved values; each gets one.
+        blanks = 0
+        def stage_of(match, result, fields):
+            section = match['url'] + '|' + (result.get('section') or '|'.join(f.key for f in fields))
+            return match['adapter']['name'] + ':' + hashlib.sha256(section.encode()).hexdigest()[:10]
+        for _ in range(100):
+            if self._pause or self._cancel:
+                break
+            bridge.sync_page()
+            if bridge.journey and bridge.journey.blocked_reason:
+                self.intervene(run, bridge.journey.blocked_reason, 'link')
+                return run
+            canonical_url(bridge.page.url)
+            permitted = bridge.journey.permits(bridge.page.url) if bridge.journey else application_scope(bridge.page.url) == application_scope(run.job_url)
+            if not permitted:
+                self.intervene(run, 'The tab left the selected employer. Open the selected application before resuming.')
+                return run
+            self.recipe = recipe_for(self.store, bridge.page.url)
+            found = await bridge.discover([self.recipe.model_dump()] if self.recipe else [])
+            if self._pause or self._cancel:
+                return run
+            matches = found.get('matches', [])
+            accounts = [a for a in found.get('accounts', []) if a['account'].get('page')]
+            if accounts:
+                matches = accounts
+            if not accounts and not matches and run.account and bridge.journey and hasattr(bridge.journey, 'reopen_job') and not returned_to_job:
+                returned_to_job = True
+                problem, _ = await bridge.journey.reopen_job()
+                if problem:
+                    self.intervene(run, problem, 'link')
+                    return run
+                continue
+            if len(matches) != 1:
+                self.intervene(run, 'More than one adapter or application frame matched. Choose the application manually.' if matches else 'No supported application form was detected. Open the application form or continue manually.')
+                return run
+            match = matches[0]
+            canonical_url(match['url'])
+            permitted = bridge.journey.permits(match['url']) if bridge.journey else application_scope(match['url']) == application_scope(run.job_url)
+            if not permitted and match['frame'] != 0 and bridge.binding is None and bridge.journey:
+                permitted = await bridge.journey.adopt_frame(match['url'])
+            if not permitted:
+                self.intervene(run, 'The application frame left the selected employer. Inspect the redirect before resuming.')
+                return run
+            config['adapter'] = match['adapter']['id']
+            config['direct'] = config['adapter'] in DIRECT_FILL
+            config['recipe'] = self.recipe.model_dump() if self.recipe and config['adapter'] == self.recipe.id else None
+            result = await bridge.command('prepare', config, binding=match)
+            if self._pause or self._cancel:
+                return run
+            fields = [FormField(**f) for f in result['fields']]
+            run.stage = stage_of(match, result, fields)
+            if config['adapter'] == 'account':
+                if await self.account_step(run, profile, fields, bridge, self.account_credential):
+                    last_advanced_stage = None
+                    continue
+                return run
+            await self.settle_sign_in(run, found)
+            if result.get('steps'):
+                run.steps, run.step = result['steps'], result['step']
+            if run.stage == last_advanced_stage:
+                # Workday saves a step before showing the next one; give the click a few seconds to land.
+                if stalls < 8:
+                    stalls += 1
+                    await asyncio.sleep(.5)
+                    continue
+                self.intervene(run, 'The previous continuation did not reach a distinguishable section. Inspect the draft before continuing again.')
+                return run
+            stalls = 0
+            await self.authorize(run, profile, fields)
+            if any(f.kind == 'password' for f in fields):
+                if match['adapter']['id'] == 'workday':
+                    if await self.account_step(run, profile, fields, bridge, self.account_credential):
+                        continue
+                else:
+                    self.intervene(run, SIGN_IN_HANDOFF, 'verification')
+                return run
+            if fields and (run.login_attempted or run.authentication_attempted):
+                # An application section without a sign-in form proves the sign-in worked. Workday hides Sign Out in a menu,
+                # so signed_in alone misses it, and a stale flag would refuse the saved login once the session expires overnight.
+                run.login_attempted = run.authentication_attempted = False
+                if self.account_credential and self.account_credential.get('state') != 'verified':
+                    # A new account that opens its application needs no email check (seen on Halliburton's SuccessFactors).
+                    await self.account_state(run, 'verified')
+                self.checkpoint(run)
+            opened = not fields and (await bridge.command('open_application')).get('opened')
+            if opened == 'ready':
+                continue  # A native adapter's form rendered after this scan.
+            if opened:
+                # The job posting or its Start Your Application dialog. Apply Manually skips Workday's resume parser;
+                # its route (and Continue Application's) can take seconds to load, while Apply opens the dialog in place.
+                url = bridge.page.url
+                for _ in range(2 if opened == 'adventureButton' else 40):
+                    await asyncio.sleep(.25)
+                    if bridge.page.url != url:
+                        break
+                last_advanced_stage = run.stage
+                continue
+            if not fields and run.account and bridge.journey and hasattr(bridge.journey, 'reopen_job') and not returned_to_job:
+                returned_to_job = True
+                problem, _ = await bridge.journey.reopen_job()
+                if problem:
+                    self.intervene(run, problem, 'link')
+                    return run
+                continue
+            if not fields and config['direct'] and blanks < 20:
+                # A form still rendering. The extracted script used to wait for it; a direct fill looks again, for ten seconds.
+                blanks += 1
+                await asyncio.sleep(.5)
+                continue
+            blanks = 0
+            self.report_phase(run, 'fill')
+            if not config['direct']:
+                await bridge.command('start')
+            settled = await self.wait_for_section(run, profile)
+            if run.login_attempted or run.authentication_attempted or (self.account_credential or {}).get('state', 'verified') != 'verified':
+                # SuccessFactors renders Sign Out seconds after its application page is first seen (Halliburton), so look again.
+                await self.settle_sign_in(run, await bridge.discover([self.recipe.model_dump()] if self.recipe else []))
+            if settled and match['frame'] == 0 and settled['url'] != bridge.page.url and not (self._pause or self._cancel):
+                # Workday normalizes /apply/applyManually to /apply after rendering the form.
+                continue
+            if settled and settled.get('expired') and not any(f.kind == 'password' for f in fields) and not (self._pause or self._cancel):
+                # The site's adapter ran out of time waiting on a control that never appeared, with the rest of the section untouched.
+                # A fresh runtime, which never starts the adapter, fills every field that has an approved value directly.
+                result = await bridge.command('prepare', {**config, 'direct': True}, binding=match)
+                left = [FormField(**f) for f in result['fields']]
+                if any(f.kind == 'password' for f in left):
+                    # The sign-in form rendered while the adapter waited on an empty page (seen on Acronis's Workday). Filled here, its
+                    # email box got the profile address, which the account flow then refused against a catch-all login.
+                    await bridge.stop()
+                    continue
+                # The first approved control still empty is where the adapter most likely waited; the log names it to find the cause.
+                answers = self.store.answers()
+                stuck = next((f.label for f in left if f.value in ('', False) and f.kind != 'file' and not (f.readonly or f.disabled) and resolve(f, profile, run, answers).value is not None), '')
+                self.store.record_event(run.id, 'adapter_stalled', run.stage, "The site's adapter stopped partway" + (f' near “{stuck}”' if stuck else '') +
+                                        '; the rest was filled directly from your profile and answers.', self.form_snapshot())
+                await self.authorize(run, profile, left)
+                settled = await self.wait_for_section(run, profile)
+            # Each choose stays inside the bridge's command limit; repeat while it still selects approved options or has controls left.
+            for _ in range(20):
+                if not settled or self._pause or self._cancel:
+                    break
+                picked = await bridge.command('choose')
+                # A search that found no exact option still leaves the site busy (seen on Keppel's Workday picker), so it settles first too.
+                settled = await self.wait_for_section(run, profile)
+                if not (picked.get('chosen') or picked.get('more')):
+                    break
+            if not settled or self._pause or self._cancel:
+                return run
+            self.report_phase(run, 'verify')
+            scanned = await bridge.command('scan')
+            fields = [FormField(**f) for f in scanned['fields']]
+            if await self.retype(run, profile, fields):
+                await asyncio.sleep(.6)  # Let the site re-validate before the section is read back.
+                scanned = await bridge.command('scan')
+                fields = [FormField(**f) for f in scanned['fields']]
+            await asyncio.sleep(.35)
+            check = await bridge.command('snapshot')
+            confirmed = [FormField(**f) for f in (await bridge.command('scan'))['fields']]
+            # A change here restarts the section rather than re-reading it: a revealed conditional field or a re-render that
+            # cleared values needs filling, not just verifying.
+            moving = [why for why, hit in (('its fields differed between two reads', fields != confirmed), ('the site rebuilt it', check.get('rebuilt')),
+                                           ('the page kept changing', not settled.get('noisy') and not check['settled']),
+                                           ('employer requests were in flight', not settled.get('noisy') and bridge.pending)) if hit]
+            if moving:
+                if verification_retries < 3:
+                    verification_retries += 1
+                    await bridge.stop()
+                    await asyncio.sleep(.5)
+                    continue
+                self.store.record_event(run.id, 'wait_timeout', run.stage, 'Verification kept restarting: ' + ', '.join(moving) + '.')
+                self.intervene(run, 'The form changed during section verification. Inspect it and resume.', 'validation')
+                return run
+            verification_retries = 0
+            settled = check
+            # The section named before filling may have been a page still loading or one being left; record what was filled.
+            run.stage = stage_of(match, scanned, fields)
+            if scanned.get('steps'):
+                run.steps, run.step = scanned['steps'], scanned['step']
+            if any(f.kind == 'password' for f in confirmed):
+                # A delayed sign-in form must go through the guarded credential flow.
+                await bridge.stop()
+                continue
+            run.authentication_attempted = False
+            verified = self.verify(run, profile, fields, config)
+            dropped = [a for a in run.fields.values() if a.section == run.stage and a.reason.startswith(('The form did not take', 'The exact uploaded file'))]
+            if dropped and run.stage not in refilled:
+                # A form still starting up discards what is written into it (seen live on Ashby, filled a second after it loaded).
+                # Nothing here is a question for you yet: fill the section once more, and ask only if it drops the values again.
+                refilled.add(run.stage)
+                self.store.record_event(run.id, 'refilled', run.stage, f'The form dropped {len(dropped)} approved value{"s" if len(dropped) > 1 else ""}; the section was filled once more.')
+                run.intervention_count -= len(run.interventions)
+                run.interventions = []
+                await bridge.stop()
+                await asyncio.sleep(1)
+                continue
+            if not verified and config['recipe']:
+                self.recipe.failures += 1
+                save_recipe(self.store, self.recipe)
+                self.store.record_event(run.id, 'recipe_stale', run.stage, 'Some fields on this recipe site could not be filled. If the site changed, teach it again or repair it with AI.', self.form_snapshot())
+            # A field's blocked choice (a typeahead suggestion that isn't the approved answer) is asked with the other questions,
+            # even though its typed text reads back as the answer.
+            asked = {i.field_key for i in run.interventions if i.field_key}
+            # A problem about a control no longer on the page (seen live: one left over between Workday steps) has nothing to answer.
+            present = {f.key for f in fields}
+            problems = [p for p in settled['problems'] if (not p.get('field') or p['field'] in present) and (verified or (p.get('field') and p['field'] not in asked))]
+            for problem in problems:
+                field = next((f for f in fields if f.key == problem.get('field')), None)
+                self.intervene(run, problem['message'], problem['kind'], field)
+            if not verified or problems:
+                await self.list_options(run, profile, fields)
+                if run.stage not in repaired and await self.repair(run, profile, fields):
+                    # The AI named listed options for questions still open: fill the section again with them, once.
+                    repaired.add(run.stage)
+                    run.intervention_count -= len(run.interventions)
+                    run.interventions = []
+                    await bridge.stop()
+                    continue
+                return run
+            if settled.get('errors'):
+                self.intervene(run, 'The application reports validation errors. Correct them before continuing.', 'validation')
+                return run
+            if not fields and not settled.get("summary"):
+                # Seen on UOB's Workday after you submitted the application yourself. Only you can confirm it was sent.
+                if re.search(r"you(?:'|’)ve already applied|you have already applied", await bridge.page.inner_text('body'), re.I):
+                    self.intervene(run, "The employer says you've already applied for this job. If you sent it, press I submitted it.", 'validation')
+                else:
+                    self.intervene(run, 'No verifiable fields were found in this section. Review the application manually before continuing.')
+                return run
+            self.checkpoint(run)
+            if self._pause or self._cancel:
+                return run
+            actions = settled['actions']
+            if len(actions) > 1:
+                self.intervene(run, 'Several continuation or submission controls are available. Continue manually.')
+                return run
+            if run.stage not in run.completed_sections:
+                run.completed_sections.append(run.stage)
+            if actions and actions[0]['kind'] == 'submit':
+                if not self.verify_review(run, profile, settled.get('summary', [])):
+                    return run
+                run.status = 'ready_for_review'
+                from core.automation.review import review_changes, review_values
+                changed = run.approved_review and review_changes(run.approved_review, review_values(run))
+                if changed:
+                    # Approval covers exactly what you saw; anything different needs a fresh look.
+                    run.approved_review = {}
+                    message = f'Changed since you approved it: {", ".join(changed[:5])}{" and more" if len(changed) > 5 else ""}. Review the application again before sending.'
+                    run.interventions = [InterventionRequest(kind='validation', message=message)]
+                    self.store.record_event(run.id, 'approval_invalidated', run.stage, message)
+                if not run.approved_review and not changed and await bridge.page.evaluate(UNSOLVED_CAPTCHA):
+                    # Still ready to approve; this only says how a CAPTCHA form gets sent.
+                    run.interventions = [InterventionRequest(kind='validation', message=CAPTCHA_SEND)]
+                self.checkpoint(run)
+                if run.approved_review and not self._pause and not self._cancel:
+                    unconfirmed = self.unconfirmed(run)
+                    if unconfirmed:
+                        self.intervene(run, f'{unconfirmed} answer{"s" if unconfirmed > 1 else ""} filled by AI need your confirmation. Review the application and approve it again.', 'validation')
+                        return run
+                    if config['recipe'] and not self.recipe.receipt:
+                        # Without a known confirmation page a send could never be confirmed, so it isn't attempted.
+                        self.intervene(run, "This site's recipe doesn't know its confirmation page yet. Submit it yourself in Chromium, then press I submitted it.", 'validation')
+                        return run
+                    if await bridge.page.evaluate(UNSOLVED_CAPTCHA):
+                        # A send the site refuses would be recorded as attempted, and it is never repeated.
+                        self.intervene(run, "Tick the CAPTCHA beside Submit in Chromium, then resume and approve the review again. Ticking it just before you approve skips this stop.", 'verification')
+                        return run
+                    run.submission_attempted = True
+                    self.checkpoint(run)
+                    if self._pause or self._cancel:
+                        return run
+                    await bridge.command('action', {'id': actions[0]['id'], 'fields': [f.__dict__ for f in confirmed], 'summary': settled.get('summary', [])})
+                    await self.confirm_submission(run)
+                return run
+            if not run.auto_advance:
+                self.intervene(run, 'Section verified. Continue in the browser, then resume to fill the next section.')
+                return run
+            if not actions:
+                self.intervene(run, 'Section verified. The adapter did not identify a continuation control; continue in the browser and resume.')
+                return run
+            last_advanced_stage = run.stage
+            await bridge.command('action', {'id': actions[0]['id'], 'fields': [f.__dict__ for f in confirmed], 'summary': settled.get('summary', [])})
+            await asyncio.sleep(.5)
+        if not self._pause and not self._cancel:
+            self.intervene(run, 'The workflow reached its bounded section limit. Inspect the draft before resuming.')
 
     async def settle_sign_in(self, run, found):
         """A signed-in page settles the sign-in attempt and proves the saved login works."""
@@ -630,8 +691,8 @@ class ApplicationEngine:
             await bridge.command('authorize', {'policies': policies})
             try:
                 await bridge.command('validate_authentication', {'credential': {'username': credential['username'], 'password': credential['password']}})
-            except Exception:
-                self.intervene(run, 'The account form changed or rejected the saved values. Inspect the form and check the login in 1Password; nothing was submitted.', 'verification')
+            except Exception as exc:
+                self.intervene(run, f'The account form changed or rejected the saved values. Inspect the form and check the login in 1Password; nothing was submitted. ({failure(exc)})', 'verification')
                 return False
             if self._pause or self._cancel:
                 return False
@@ -900,16 +961,28 @@ class ApplicationEngine:
         return typed
 
     async def wait_for_section(self, run, profile):
-        for _ in range(self.SECTION_POLLS):
+        snapshot, done = None, False
+        for _ in range(self.NOISY_POLLS if self.noisy else self.SECTION_POLLS):
             if self._pause or self._cancel:
                 return None
             snapshot = await self.bridge.command('snapshot')
             if snapshot['proposals']:
                 fields = [FormField(**f) for f in (await self.bridge.command('scan'))['fields']]
                 await self.authorize(run, profile, fields)
-            if snapshot['settled'] and not self.bridge.pending and (snapshot['status'] in {'prepared','autofill-complete','page-complete','complete-required','complete-manually','action-pending'} or not snapshot['live']):
+            done = snapshot['status'] in {'prepared','autofill-complete','page-complete','complete-required','complete-manually','action-pending'} or not snapshot['live']
+            if snapshot['settled'] and not self.bridge.pending and done:
                 return snapshot
             await asyncio.sleep(.1)
+        if snapshot and done and not snapshot.get('busy'):
+            # The filling is over but the page never went quiet. Quiet only says when to look: verification's two matching reads,
+            # and the page's own re-read before any click, decide whether the form is still moving.
+            if not self.noisy:
+                self.store.record_event(run.id, 'wait_timeout', run.stage, 'The page never went quiet (' + ('it kept changing' if not snapshot['settled'] else
+                                        f'{len(self.bridge.pending)} employer requests stayed in flight') + '); the section was verified by reading it twice instead.')
+            self.noisy = True
+            return {**snapshot, 'noisy': True}
+        self.store.record_event(run.id, 'wait_timeout', run.stage, f"Gave up waiting: adapter status {snapshot['status'] if snapshot else 'unread'}, "
+                                f"{'site still rewriting the form' if snapshot and snapshot.get('busy') else 'filling not finished'}.")
         self.intervene(run, 'The adapter did not finish within its bounded wait. Inspect the form and resume.')
         return None
 

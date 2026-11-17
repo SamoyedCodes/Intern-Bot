@@ -12,7 +12,7 @@ from core.automation.models import ApplicationRun, InterventionRequest, ats_name
 
 # Every intervention kind hands the run to you; the rest explain a stop without causing one.
 STOPS = {*get_args(InterventionRequest.model_fields["kind"].annotation), "failed"}
-TROUBLE = {"adapter_stalled", "recipe_stale", "ai_match_failed", "http_error"}
+TROUBLE = {"adapter_stalled", "wait_timeout", "retried", "recipe_stale", "ai_match_failed", "http_error"}
 
 
 def stops(path):

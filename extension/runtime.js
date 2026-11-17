@@ -287,8 +287,9 @@
         if(!live())return false;
         if(e.files.length!==1||hex(digest)!==descriptor.digest){report('conflict','An existing upload differs from the selected file.',p.key);return false;}
         // A site can reject a file it wasn't ready for (Greenhouse loads its upload settings after the page): send ours once more.
+        // A file an earlier fill of this page left unaccepted has no record here (seen live on Greenhouse, filled directly), so it is sent again too.
         const last=sent.get(e);
-        if(!last||last.tries>1||performance.now()-last.at<5000||acceptedUpload(e,e.files[0]))return true;
+        if(acceptedUpload(e,e.files[0])||last&&(last.tries>1||performance.now()-last.at<5000))return true;
       }
       const container=e.closest(UPLOADS);
       const receipt=container?.querySelector(RECEIPTS), proof=container&&verifiedUploads.get(uploadKey(container));
@@ -538,6 +539,12 @@
     observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['aria-invalid','disabled','hidden','aria-busy']});observers.add(observer);
     window.addEventListener('unhandledrejection',fail,{signal:abort.signal});
     const authControls=()=>internAccount.controls();
+    // A direct fill on an extracted adapter's site (engine.py DIRECT_FILL, or its fallback when that script stalls) has no script to
+    // propose the form's Submit or Next, so the runtime finds it in the page's one form. Only the desktop clicks it, after verifying every field.
+    function propose(){
+      const forms=[...document.querySelectorAll('form')].filter(e=>visible(e)&&!e.parentElement.closest('form'));
+      for(const e of (forms.length===1?forms[0]:document).querySelectorAll('button,input[type=submit],[role=button]'))if(visible(e)&&!e.disabled&&classify(e))action(e);
+    }
     return {
       token,document:documentId,R,site,
       scan,
@@ -570,7 +577,7 @@
         const ctx={addEventListener:(target,...args)=>R.call(target,'addEventListener',args),onInvalidated:fn=>abort.signal.addEventListener('abort',fn,{once:true})};
         Promise.resolve(adapter.script({getProfile:async()=>config.profile,setMessage:message=>{if(live())status=message||status;},autofillSettings:{autoClickNextPage:true,autoSubmit:true,saveApplications:false,saveResponses:false},accountSettings:{accountEmail:"",accountPassword:""},ctx})).catch(fail);
       },
-      snapshot(){return {summary:reviewSummary(),errors:(/\bVPS\|[0-9a-f-]{36}\b/i.test(document.body.innerText)||/something went wrong[\s\S]*please refresh the page and then try again/i.test(document.body.innerText)?1:0)+[...document.querySelectorAll('[role=alert],.field-error-msg,.form-error,[data-automation-id=inputError],[data-automation-id=inputAlert]')].filter(isError).length,status,live:live(),settled:performance.now()-lastChange>350&&timers.size<=1&&!site?.busy?.(policyOf),rebuilt:[...handles.values()].some(e=>!policies.has(e)&&authorized.get(keys.get(e))?.isConnected===false),proposals:proposals.size,expired,events,problems:[...problems.values()],actions:[...actions].filter(([,a])=>a.element.isConnected&&visible(a.element)&&!a.element.disabled).map(([id,a])=>({id,kind:a.kind})),url};},
+      snapshot(){if(config.direct&&!site&&live()&&![...actions.values()].some(a=>a.element.isConnected))propose();return {summary:reviewSummary(),errors:(/\bVPS\|[0-9a-f-]{36}\b/i.test(document.body.innerText)||/something went wrong[\s\S]*please refresh the page and then try again/i.test(document.body.innerText)?1:0)+[...document.querySelectorAll('[role=alert],.field-error-msg,.form-error,[data-automation-id=inputError],[data-automation-id=inputAlert]')].filter(isError).length,status,live:live(),settled:performance.now()-lastChange>350&&timers.size<=1&&!site?.busy?.(policyOf),busy:!!site?.busy?.(policyOf),rebuilt:[...handles.values()].some(e=>!policies.has(e)&&authorized.get(keys.get(e))?.isConnected===false),proposals:proposals.size,expired,events,problems:[...problems.values()],actions:[...actions].filter(([,a])=>a.element.isConnected&&visible(a.element)&&!a.element.disabled).map(([id,a])=>({id,kind:a.kind})),url};},
       // The desktop retypes this control with real keystrokes when the site never registered its filled value; the mark lets it find the control.
       mark(selector){
         const e=handles.get(selector);
@@ -632,6 +639,21 @@
           }
           if(prompt(e)){if(await pick(e,String(p.value),deadline))chosen++;else tried.add(e);continue;}
           if(reactSelect(e)){if(await reactChoose(e,p))chosen++;else tried.add(e);continue;}
+          // A typeahead (Ashby's location) keeps text it was never given a pick for, and reads back the same either way. A direct fill
+          // has no script to click its suggestion, so the one exact suggestion is picked here; suggestions with no exact one are asked
+          // about, and a box that suggests nothing keeps its typed text. A pick still standing from an earlier fill is left alone.
+          if(config.direct&&!site&&typeof p.value==='string'&&e.matches('input[role=combobox],input[aria-haspopup=listbox]')){
+            tried.add(e);
+            if(e.value&&e.getAttribute('data-intern-picked')===e.value)continue;
+            const items=()=>[...(document.getElementById(e.getAttribute('aria-controls'))?.querySelectorAll('[role=option]')||[])];
+            e.focus();typeText(e,'');typeText(e,p.value);
+            for(let i=0;i<20&&!items().length;i++)await pause(100);
+            const exact=optionsFor(items(),p.value);
+            // Ashby lists a place twice under one name (seen live: two "Singapore"); suggestions that read the same are one choice.
+            if(new Set(exact.map(o=>normalize(o.textContent))).size===1){exact[0].click();chosen++;lastChange=performance.now();await pause(150);e.setAttribute('data-intern-picked',e.value);}
+            else if(items().length){close(e);report('answer','Choose the exact approved dropdown option manually.',p.key);}
+            continue;
+          }
           if(!e.matches('button[aria-haspopup=listbox]')||same(shown(),p.value))continue;
           if(shown()&&shown()!=='select one'&&!p.replace)continue;
           const exact=optionsFor(await listbox(e),p.value);
@@ -779,7 +801,8 @@
       else if(message.command==='authenticate')await active.authenticate(message.payload.credential);
       else if(message.command==='validate_authentication')await active.authenticate(message.payload.credential,false);
       respond({...result,token:message.token,document:message.document});
-    }catch {respond({error:'Local adapter command failed. Reopen or inspect the application.',token:message.token,document:message.document});}})();
+    // The reason is this extension's own fixed wording, or just the name of an unexpected error (its message could quote the page).
+    }catch(e){respond({error:`Local adapter command failed (${e?.constructor===Error?e.message:e?.name}). Reopen or inspect the application.`,token:message.token,document:message.document});}})();
     return true;
   });
 })();
