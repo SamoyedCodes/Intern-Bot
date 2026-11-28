@@ -564,6 +564,33 @@ def test_public_feeds_replace_board_pages(monkeypatch):
     assert PublicReader().read(mcf)[0] == 'rendered'
 
 
+def test_oracle_board_lists_postings_and_verifies_each_from_its_detail_feed(monkeypatch):
+    monkeypatch.setattr('core.scout_sources.public_url', lambda url: url)
+    monkeypatch.setattr(PublicReader, 'render', lambda self, url: ('rendered', url, []))
+    board = 'https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001'
+    api = 'https://jpmc.fa.oraclecloud.com/hcmRestApi/resources/latest/'
+    detail = {'Title': 'Quant Off-Cycle Internship - Singapore', 'ExternalPostedEndDate': '2026-11-29T15:59:00+00:00',
+              'ExternalQualificationsStr': '<ul><li>Pursuing a Master&#39;s</li></ul>', 'BusinessUnitId': 1,
+              'secondaryLocations': [{'Name': 'Hong Kong'}]}
+    pages = {
+        api + 'recruitingCEJobRequisitions?onlyData=true&expand=requisitionList&finder=findReqs;siteNumber=CX_1001,'
+              'limit=200,keyword=%22internship%22,locationId=300000000289639':
+            json.dumps({'items': [{'requisitionList': [{'Id': '210784366', 'Title': 'Quant Off-Cycle Internship'}]}]}),
+        api + 'recruitingCEJobRequisitionDetails?onlyData=true&expand=secondaryLocations&finder=ById;Id=%22210784366%22,siteNumber=CX_1001':
+            json.dumps({'items': [detail]}),
+    }
+    monkeypatch.setattr('core.scout_sources.public_get', lambda url, limit=0: pages[url])
+
+    reader = PublicReader()
+    links = reader.read(board + '/requisitions?keyword=internship&locationId=300000000289639', listing=True)[2]
+    assert links == [board + '/job/210784366']
+    _, text, _ = reader.read(links[0])  # the listing has no description, so the detail feed is read
+    assert all(fact in text for fact in ('Quant Off-Cycle Internship - Singapore', "Pursuing a Master's", '2026-11-29', 'Hong Kong'))
+    assert 'BusinessUnitId' not in text and '<li>' not in text
+    pages.clear()  # feed down: fall back to the page
+    assert PublicReader().read(board + '/requisitions/preview/210784366')[0] == 'rendered'
+
+
 def test_scout_reads_in_one_isolated_visible_browser_and_cleans_up(scout_browser):
     playwright, browser, context, page, _ = scout_browser
     reader = PublicReader()

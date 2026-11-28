@@ -6,7 +6,7 @@ import socket
 from datetime import datetime, timedelta, timezone
 from email.message import Message
 from html.parser import HTMLParser
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, unquote
+from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, unquote
 from urllib.request import Request, build_opener
 
 from core.automation.assistant import NoRedirect
@@ -42,6 +42,7 @@ MOF | https://www.mof.gov.sg/careers
 CCS (formerly CCCS) | https://www.ccs.gov.sg/about-ccs/careers/opportunities/
 IBF | https://www.ibf.org.sg/youngtalent/ytp-aif
 SGX | https://careers.sgx.com/search/?q=intern
+JPMorgan Chase | https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/requisitions?keyword=internship&locationId=300000000289639
 Careers@Gov | https://jobs.careers.gov.sg/?e=0+-+1+year
 MyCareersFuture | https://www.mycareersfuture.gov.sg/search?search=intern&sortBy=new_posting_date&page=0
 NUS | https://nus.edu.sg/cfg/students/jobs-internships
@@ -213,13 +214,47 @@ def careers_gov_listing(match):
     return jobs
 
 
+def oracle_api(match, resource, finder, expand):
+    url = (f"https://{match['host']}/hcmRestApi/resources/latest/{resource}?onlyData=true&expand={expand}&finder="
+           + quote(finder, safe=";,="))
+    return json.loads(public_get(url))["items"][0]
+
+
+def oracle_listing(match):
+    """Oracle Recruiting Cloud boards (JPMorgan and others) answer their search page's keyword and locationId from a public finder."""
+    query = dict(parse_qsl(urlsplit(match.string).query))
+    # ponytail: first 200 matches only; page with offset if a filtered board ever outgrows that.
+    finder = f"findReqs;siteNumber={match['site']},limit=200"
+    if query.get("keyword"):
+        finder += ',keyword="' + re.sub(r'[",;]', " ", query["keyword"]) + '"'
+    if query.get("locationId", "").isdigit():
+        finder += ",locationId=" + query["locationId"]
+    jobs = oracle_api(match, "recruitingCEJobRequisitions", finder, "requisitionList")["requisitionList"]
+    # No record yet: the posting's own detail feed carries the description and closing date.
+    return [(f"{match['board']}/job/{job['Id']}", None) for job in jobs]
+
+
+def oracle_job(match):
+    job = oracle_api(match, "recruitingCEJobRequisitionDetails", f'ById;Id="{match["id"]}",siteNumber={match["site"]}', "secondaryLocations")
+    record = {k: job[k] for k in ("Title", "PrimaryLocation", "JobSchedule", "Category", "ExternalPostedStartDate", "ExternalPostedEndDate") if job.get(k)}
+    record["otherLocations"] = [place.get("Name") for place in job.get("secondaryLocations") or []]
+    record["description"] = "\n".join(html_text(job.get(k)) for k in ("ExternalDescriptionStr", "ExternalResponsibilitiesStr",
+                                                                       "ExternalQualificationsStr", "CorporateDescriptionStr") if job.get(k))
+    return [(match.string, record)]
+
+
+ORACLE_BOARD = r"(?P<board>https://(?P<host>[\w-]+\.fa(?:\.[\w-]+)*\.oraclecloud\.com)/hcmUI/CandidateExperience/[\w-]+/sites/(?P<site>[\w-]+))"
+
 # Public data feeds, read instead of rendering a board's pages. Each reader gets a match on the canonical URL and
-# returns (public posting link, job record) pairs: many for a listing, one for a single posting.
+# returns (public posting link, job record) pairs: many for a listing, one for a single posting. A None record means
+# the posting is read from its own feed when it is verified.
 # To add a board, write a reader and list its URL pattern here.
 FEEDS = [
     (re.compile(r"https://www\.mycareersfuture\.gov\.sg/search(?:\?|$)"), mycareersfuture_search),
     (re.compile(r"https://www\.mycareersfuture\.gov\.sg/job/.*-(?P<uuid>[0-9a-f]{32})(?:\?|$)"), mycareersfuture_job),
     (re.compile(r"https://jobs\.careers\.gov\.sg/(?:\?|$)"), careers_gov_listing),
+    (re.compile(ORACLE_BOARD + r"/requisitions/?(?:\?|$)"), oracle_listing),
+    (re.compile(ORACLE_BOARD + r"/(?:job|requisitions/preview)/(?P<id>\d+)/?(?:\?|$)"), oracle_job),
 ]
 
 
@@ -250,7 +285,8 @@ class PublicReader:
                 except Exception:
                     break  # Feed changed or is down: the page itself is still worth a try.
                 for link, job in jobs:
-                    self.records[canonical_url(link, supported_only=False)] = job
+                    if job is not None:
+                        self.records[canonical_url(link, supported_only=False)] = job
                 if url in self.records:
                     return self.read(url)
                 links = list(dict.fromkeys(link for link, _ in jobs))
