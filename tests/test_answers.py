@@ -186,6 +186,7 @@ def test_a_qualified_option_is_the_answer_but_a_longer_one_is_not():
     from core.automation.models import same_choice, same_choices
     assert same_choice('Singapore, SGP', 'Singapore') and same_choice('Yes - I am authorised', 'Yes') and same_choice('Python (Programming Language)', 'Python')
     assert not same_choice('Singapore Permanent Resident', 'Singapore') and not same_choice('Yesterday', 'Yes')
+    assert same_choice('Bachelors (Hons)', "Bachelor's") and same_choice('Singapore', 'Singapore +65') and not same_choice('Singapore', 'Singapore 65')
     assert same_choices('Python (Programming Language), SQL', 'Python, SQL') and not same_choices('Python (Programming Language)', 'Python, SQL')
 
 
@@ -274,3 +275,9 @@ def test_successfactors_employer_answers_cover_every_job_of_the_company_and_keep
     assert resolve(QUESTION, PROFILE, run, [older]).value == 'Yes'
     run.job_url = 'https://career44.sapsf.com/career?company=another&career_job_req_id=1711'
     assert resolve(QUESTION, PROFILE, run, [older]).value is None
+
+
+def test_tencents_country_region_territory_labels_resolve(run):
+    profile = PROFILE.model_copy(update=dict(phone_country_code='+65', phone_number='55512345', country='Singapore'))
+    assert resolve(FormField('c', 'Country/Region/Territory Phone Code', '', 'combobox'), profile, run, []).value == 'Singapore (+65)'
+    assert resolve(FormField('c', 'Country/Region/Territory', '', 'combobox'), profile, run, []).value == 'Singapore'

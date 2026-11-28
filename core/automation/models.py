@@ -25,10 +25,14 @@ CHOICE_KINDS = {"combobox", "select-one", "select-multiple", "radio"}
 
 def same_choice(a, b) -> bool:
     """Whether option a is answer b: equal, equal once punctuation is ignored ("Mr" is "Mr."), or b qualified after a comma, bracket,
-    dash or colon ("Singapore, SGP", "Yes - I am authorised", "Python (Programming Language)"). Mirrored by same() in extension/runtime.js."""
+    dash or colon ("Singapore, SGP", "Yes - I am authorised", "Python (Programming Language)"; "Bachelors (Hons)" for "Bachelor's", whose
+    apostrophe and full stops don't count), or a with a calling code added (an answer saved from a phone-code picker, "Singapore +65", for
+    the country "Singapore"). Mirrored by same() in extension/runtime.js."""
     a, b = normalized(str(a)), normalized(str(b))
     loose = lambda text: re.sub(r"[\W_]+", "", text)
-    return a == b or bool(loose(b)) and loose(a) == loose(b) or bool(b) and a.startswith(b) and bool(re.match(r"\s*[,(\-–—:]", a[len(b):]))
+    x, y = (re.sub(r"[.'’]", "", text) for text in (a, b))
+    return (a == b or bool(loose(b)) and loose(a) == loose(b) or bool(y) and x.startswith(y) and bool(re.match(r"\s*[,(\-–—:]", x[len(y):]))
+            or bool(a) and bool(re.fullmatch(re.escape(a) + r"\s*\(?\+\d{1,4}\)?", b)))
 
 
 def same_choices(held, value) -> bool:

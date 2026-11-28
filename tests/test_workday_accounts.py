@@ -46,9 +46,11 @@ async def test_unavailable_authentication_button_never_clicks(context, store, st
     assert await page.evaluate('window.logins || 0') == 0
 
 
-async def test_authentication_waits_for_workday_overlay_button(context, store):
-    html = SIGN_IN_PAGE.replace('<button type=button', '<button aria-hidden=true disabled type=button').replace('</button>', '''</button>
-    <div role=button aria-label="Sign In" aria-disabled=true onclick="if(this.getAttribute('aria-disabled')==='false')window.logins=(window.logins||0)+1">Sign In</div>''')
+# Scoot's overlay is labelled "Submit" and holds no text; Keppel's and Tencent's read "Sign In".
+@pytest.mark.parametrize('overlay', ['aria-label="Sign In"', 'aria-label="Submit" data-automation-id=click_filter'])
+async def test_authentication_waits_for_workday_overlay_button(context, store, overlay):
+    html = SIGN_IN_PAGE.replace('<button type=button', '<button aria-hidden=true disabled type=button').replace('</button>', f'''</button>
+    <div role=button {overlay} aria-disabled=true onclick="if(this.getAttribute('aria-disabled')==='false')window.logins=(window.logins||0)+1"></div>''')
     html += '''<script>document.querySelector('input[type=password]').addEventListener('input', () => {
       setTimeout(() => document.querySelector('[role=button]').setAttribute('aria-disabled','false'),150);
     });</script>'''
@@ -76,6 +78,20 @@ async def test_a_sign_in_form_rendered_while_the_adapter_waits_gets_only_the_sav
     page = await open_fixture(context, 'workday', html)
     run = ApplicationRun(job_url=page.url)
     await ApplicationEngine(store).start(run, ApplicantProfile(email='ada@example.test'), ExtensionBridge(page, run.id), {'username': LOGIN, 'password': PASSWORD})
+    assert await page.evaluate('window.logins || 0') == 1, run.interventions
+
+
+async def test_a_sign_in_step_whose_chooser_renders_late_is_waited_for(context, store):
+    # Seen live on Scoot: the step list ("Create Account/Sign In") renders before the "Sign in with email" chooser, and the adapter
+    # started on that fieldless page stopped the run with "No verifiable fields".
+    steps = ('<ol><li data-automation-id=progressBarActiveStep><label>current step 1 of 3</label><div>Create Account/Sign In</div></li>'
+             '<li data-automation-id=progressBarInactiveStep><div>My Information</div></li><li data-automation-id=progressBarInactiveStep><div>Review</div></li></ol>')
+    chooser = '<h2>Sign In</h2><button data-automation-id=SignInWithEmailButton onclick="document.getElementById(`root`).innerHTML=SIGN_IN">Sign in with email</button>'
+    html = (f'<h2>Intern</h2>{steps}<div id=root></div><script>const SIGN_IN={json.dumps(SIGN_IN_PAGE)};'
+            f'setTimeout(() => document.getElementById("root").innerHTML = {json.dumps(chooser)}, 3000)</script>')
+    page = await open_fixture(context, 'workday', html)
+    run = ApplicationRun(job_url=page.url)
+    await ApplicationEngine(store).start(run, ApplicantProfile(), ExtensionBridge(page, run.id), {'username': LOGIN, 'password': PASSWORD})
     assert await page.evaluate('window.logins || 0') == 1, run.interventions
 
 

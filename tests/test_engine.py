@@ -1009,19 +1009,22 @@ async def test_verification_retries_transient_changes_but_bounds_unstable_forms(
         assert any(i.kind == 'validation' for i in run.interventions)
 
 
-async def test_workday_date_parts_commit_on_blur_and_expose_group_validation(context, store):
-    html = '''<div data-automation-id="myExperiencePage"><div data-intern-group="experience"><div data-intern-row>
-    <fieldset><legend>From*</legend><div data-automation-id="dateInputWrapper">
-    <label>Month<input role="spinbutton" onblur="window.savedMonth=this.value"></label>
-    <label>Year<input role="spinbutton" onblur="window.savedYear=this.value"></label>
-    </div></fieldset></div></div></div>'''
+async def test_workday_dates_commit_one_at_a_time_on_leaving_them_and_expose_group_validation(context, store):
+    # Like Scoot's live Workday: a date commits from all its parts when focus leaves it, into form state copied at that moment,
+    # so two dates left in the same tick keep only the second.
+    date = lambda legend: (f'<fieldset><legend>{legend}*</legend><div data-automation-id="dateInputWrapper" onfocusout="commit(\'{legend}\', this)">'
+                           '<label>Month<input role="spinbutton"></label><label>Year<input role="spinbutton"></label></div></fieldset>')
+    html = (f'<div data-automation-id="myExperiencePage"><div data-intern-group="experience"><div data-intern-row>{date("From")}{date("To")}</div></div></div>'
+            '<script>window.form={};function commit(name,e){const base=window.form,v=[...e.querySelectorAll("input")].map(i=>i.value).join("/");'
+            'setTimeout(()=>window.form={...base,[name]:v})}</script>')
     page = await open_fixture(context, 'workday', html)
-    profile = ApplicantProfile(experience=[Experience(start_date='2026-05')])
+    profile = ApplicantProfile(experience=[Experience(start_date='2026-05', end_date='2026-08')])
     bridge, engine, run, _, config = await prepare(page, store, 'workday', profile)
-    assert await page.evaluate('[window.savedMonth,window.savedYear]') == ['5', '2026']
-    await page.locator('fieldset').evaluate('e=>e.insertAdjacentHTML("beforeend",`<p data-automation-id="inputAlert">The field From is required and must have a value.</p>`)')
+    await page.wait_for_function('Object.keys(window.form).length == 2', timeout=3000)
+    assert await page.evaluate('window.form') == {'From': '5/2026', 'To': '8/2026'}
+    await page.locator('fieldset').first.evaluate('e=>e.insertAdjacentHTML("beforeend",`<p data-automation-id="inputAlert">The field From is required and must have a value.</p>`)')
     fields = [FormField(**f) for f in (await bridge.command('scan'))['fields']]
-    assert all(f.invalid for f in fields)
+    assert [f.invalid for f in fields] == [True, True, False, False]
     assert (await bridge.command('snapshot'))['errors']
     assert not engine.verify(run, profile, fields, config)
 
@@ -1473,3 +1476,10 @@ async def test_an_answer_from_another_employer_is_borrowed_unconfirmed_and_perso
     assert salary.value is None  # Never the AI's own words for a personal question.
     other = ApplicationRun(job_url='https://jobs.lever.co/example/2')
     assert all(resolve(f, profile, other, store.answers()).value is None for f in fields[:3])  # This application only, until you confirm.
+
+
+def test_tenant_wordings_of_the_same_value_hold():
+    holds = lambda label, shown, value, ref='answer:x': ApplicationEngine.holds(FormField('k', label, '', 'combobox' if 'Device' in label else 'text', value=shown), value, ref, [])
+    assert holds('Phone Device Type', 'Cell', 'Mobile', 'profile:phone_device_type')  # Tencent's "Cell", Keppel's "Mobile"
+    assert not holds('Phone Device Type', 'Home', 'Mobile', 'profile:phone_device_type')
+    assert holds('URL', 'https://Benson.example', 'Benson.example')  # Workday adds the scheme when it saves a website

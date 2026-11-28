@@ -2,9 +2,11 @@
 (() => {
   const normalize = value => String(value ?? '').trim().replace(/[\s*:✱✳]+$/g, '').replace(/\s+/g, ' ').toLowerCase();
   // A listed option may differ from the approved answer only in punctuation ("Mr" picks "Mr.") or by a qualifier after a comma, bracket,
-  // dash or colon ("Singapore" picks "Singapore, SGP"); an exact wording always wins. Mirrors same_choice in core/automation/models.py.
+  // dash or colon ("Singapore" picks "Singapore, SGP"; "Bachelor's" picks "Bachelors (Hons)", apostrophes and full stops aside), or by the
+  // answer's calling code ("Singapore +65" picks "Singapore"); an exact wording always wins. Mirrors same_choice in core/automation/models.py.
   const loose = value => normalize(value).replace(/[^\p{L}\p{N}]+/gu, '');
-  const qualified = (a, b) => { const x = normalize(a), y = normalize(b); return !!y && x.startsWith(y) && /^\s*[,(\-–—:]/.test(x.slice(y.length)); };
+  const bare = value => normalize(value).replace(/[.'’]/g, '');
+  const qualified = (a, b) => { const x = bare(a), y = bare(b), p = normalize(a), q = normalize(b); return !!y && x.startsWith(y) && /^\s*[,(\-–—:]/.test(x.slice(y.length)) || !!p && q.startsWith(p) && /^\s*\(?\+\d{1,4}\)?$/.test(q.slice(p.length)); };
   const same = (a, b) => normalize(a) === normalize(b) || !!loose(b) && loose(a) === loose(b) || qualified(a, b);
   const optionsFor = (items, value, text = o => o.innerText || o.textContent) => {
     for (const test of [o => normalize(text(o)) === normalize(value), o => !!loose(value) && loose(text(o)) === loose(value), o => qualified(text(o), value)]) {
@@ -120,14 +122,35 @@
       // React (Workday) only notices checkbox and radio changes made by a click; a radio cannot be clicked off.
       if (key === 'checked') {if (e.checked !== desired && (desired || e.type === 'checkbox')) e.click();}
       else if (setter) {
-        // Workday saves date parts and textareas on blur, and blur() only fires on a focused control.
-        if(e instanceof HTMLTextAreaElement||e.matches('[role=spinbutton]')&&e.closest('[data-automation-id=dateInputWrapper]'))e.focus();
+        // Workday saves textareas on blur, and blur() only fires on a focused control; dates are left by leave().
+        if(e instanceof HTMLTextAreaElement)e.focus();
         // A typeahead opens its suggestions only on a change, so retyping its current value (a resumed Ashby location) would leave the adapter waiting for them.
         if(e.matches('input[role=combobox],input[aria-haspopup=listbox]')&&e.value===String(desired)){setter.call(e,'');e.dispatchEvent(new Event('input',{bubbles:true}));}
         setter.call(e, desired);
       } else e[key] = desired;
       denied.delete(e); lastChange = performance.now(); e.removeAttribute('data-intern-site-filled');
       return value;
+    }
+    // A Workday date takes its parts into the form only when focus leaves it, from a copy of the form taken at its last render: two dates
+    // left in one pass overwrite each other (seen on Scoot: the internship's start date shown, yet "required and must have a value"), and
+    // one left with a part still empty keeps "Invalid Date: 04/30/". Dates are left one at a time, complete, a render apart.
+    const dates = new Set();
+    let leaving = false;
+    async function leaveDates(){
+      if(leaving)return;leaving=true;
+      for(const date of dates){
+        dates.delete(date);
+        const parts=[...date.querySelectorAll('input[role=spinbutton]')];
+        if(!date.isConnected||!live()||!parts.every(p=>p.value))continue;
+        parts.at(-1).focus();parts.at(-1).blur();lastChange=performance.now();
+        await pause(250);
+      }
+      leaving=false;
+    }
+    function leave(e){
+      const date=e.closest('[data-automation-id=dateInputWrapper]');
+      if(!date)return e.blur();
+      dates.add(date);void leaveDates();
     }
     function classify(e) {
       // A recipe's button hint may raise a click to a submission, but lower one to Next only when you were seen doing that.
@@ -174,10 +197,13 @@
         if(picker && !p){proposals.set(picker,{key:'option',value:e});return;}
         // A react-select left blank on purpose or still unanswered: the adapter's guess is dropped and its menu closed; verification asks.
         if(p&&(p.omit||p.value==null)&&reactSelect(picker)){close(picker);return;}
-        if(!p || !same(e.innerText || e.textContent, p.value)){
+        // Workday tenants name the same device "Mobile" (Keppel) or "Cell" (Tencent), and the adapter tries both; mirrored by holds() in engine.py.
+        const device = t => /^(mobile|cell|cellular|mobile phone|cell phone)$/.test(normalize(t));
+        if(!p || !same(e.innerText || e.textContent, p.value) && !(p.ref==='profile:phone_device_type' && device(e.innerText || e.textContent) && device(String(p.value)))){
           // The adapter guesses options from the profile; an approved value selects its own exact option instead.
           const exact=p&&!p.omit&&p.value!=null&&p.value!==''?optionsFor([...(e.closest('[role=listbox]')?.querySelectorAll('[role=option]')||[])],p.value):[];
-          if(exact.length!==1){report('answer','Choose the exact approved dropdown option manually.',p?.key||'');return;}
+          // A value the desktop already accepted as shown ("Cell" for a profile's "Mobile") stays; the adapter's guess is dropped.
+          if(exact.length!==1){if(p?.held==null)report('answer','Choose the exact approved dropdown option manually.',p?.key||'');return;}
           e=exact[0];
         }
       }
@@ -382,17 +408,29 @@
     }
     // With nothing to search for, an opened prompt lists its top level; each category (an entry without a radio) lists its own choices once opened.
     // ponytail: one level deep, within ~4.5 s for the bridge's 8 s limit; nested categories need a recursive walk.
+    // Workday renders a long list only where it is scrolled to (Scoot's 85 fields of study showed 14): it is scrolled through, collecting.
+    async function scrolled(e,keep,until){
+      const found=new Set(),box=promptResults(e)[0]?.closest('[data-automation-id=activeListContainer]');
+      for(let stale=0;stale<4&&performance.now()<until&&live();){
+        const before=found.size;promptResults(e).filter(keep).forEach(o=>found.add(optionText(o)));
+        stale=found.size===before?stale+1:0;
+        if(!box||box.scrollHeight<=box.clientHeight)break;
+        box.scrollTop+=box.clientHeight*.8;await pause(60);
+      }
+      return [...found];
+    }
     async function browse(e){
       const open=async()=>{close(e);await pause(150);e.click();for(let i=0;i<20&&!promptResults(e).length;i++)await pause(100);return promptResults(e);};
-      const top=await open(), found=top.filter(choice).map(optionText), deadline=performance.now()+4500;
+      const deadline=performance.now()+4500, top=await open(), found=await scrolled(e,choice,deadline);
       for(const name of top.filter(o=>!choice(o)).map(optionText)){
         if(!live()||performance.now()>deadline)break;
         const category=(await open()).find(o=>!choice(o)&&optionText(o)===name);
         if(!category)continue;
-        const stale=new Set(promptResults(e));category.click();
+        // Tencent's category row opens only from its inner node; a click on the row itself does nothing.
+        const stale=new Set(promptResults(e));(category.querySelector('[data-automation-id=promptLeafNode]')||category).click();
         let inner=[];
         for(let i=0;i<20&&!(inner=promptResults(e).filter(o=>!stale.has(o)&&choice(o))).length;i++)await pause(100);
-        found.push(...inner.map(optionText));
+        if(inner.length)found.push(...await scrolled(e,o=>!stale.has(o)&&choice(o),deadline));
       }
       close(e);
       return [...new Set(found)];
@@ -426,8 +464,14 @@
     }
     function alignRows(fields){
       if(config.adapter!=='workday')return fields;
-      for(const [group,data,labels,property] of [['experience','jobData',['company','employer'],'company'],['education','educationData',['school or university','school'],'school']]){
-        const rows=config.profile[data]||[], groups=new Map(), mapping=new Map(), used=new Set();
+      // A saved draft lists its websites in Workday's own order, each with "https://" added (seen on Tencent); the rows are the ones
+      // profile_rows() in answers.py names, in its order.
+      const web=config.profile.websiteData||{}, site=u=>normalize(String(u||'')).replace(/^https?:\/\//,'').replace(/\/$/,'');
+      for(const [group,data,labels,property] of [['experience','jobData',['company','employer'],'company'],['education','educationData',['school or university','school'],'school'],
+          // Saved languages come back in Workday's order too; refilled by position, two rows swap and both report a duplicate that blocks the page.
+          ['language_proficiency','languageData',['language'],'language'],['websites','',['url'],'url']]){
+        const rows=group==='websites'?[web.linkedin,web.github,web.personal].filter(Boolean).map(url=>({url})):config.profile[data]||[], groups=new Map(), mapping=new Map(), used=new Set();
+        const name=group==='websites'?site:normalize, loosely=['language_proficiency','websites'].includes(group);
         for(const field of fields.filter(f=>f.group===group)){
           if(!groups.has(field.row))groups.set(field.row,[]);
           groups.get(field.row).push(field);
@@ -435,9 +479,12 @@
         for(const [index,values] of groups){
           const identity=values.find(f=>labels.includes(normalize(f.label)));
           if(!identity||!identity.value)continue;
-          let candidates=rows.map((row,i)=>({row,i})).filter(({row})=>normalize(row[property])===normalize(identity.value));
+          // A language picked from Workday's list may be worded unlike the profile ("Chinese (Mandarin)" on Keppel), so it matches as an option does.
+          let candidates=rows.map((row,i)=>({row,i})).filter(({row})=>name(row[property])===name(identity.value)||group==='language_proficiency'&&(same(identity.value,row[property])||same(row[property],identity.value)));
           const title=values.find(f=>normalize(f.label)==='job title');
           if(candidates.length>1&&title?.value)candidates=candidates.filter(({row})=>normalize(row.jobTitle)===normalize(title.value));
+          // An unmatched language or website keeps its position (below) rather than counting as an extra row.
+          if(loosely&&(candidates.length!==1||used.has(candidates[0].i)))continue;
           const match=candidates.length===1&&!used.has(candidates[0].i)?candidates[0].i:rows.length+index;
           mapping.set(index,match);used.add(match);
         }
@@ -525,7 +572,8 @@
         const value=label.nextElementSibling;
         if(value)add(label.innerText,value.querySelector('ul')?[...value.querySelectorAll('li')].map(e=>e.innerText.trim()).join('; '):value.innerText.trim(),value);
       }
-      for(const id of ['Legal-Name-section','Address-section','Email-Address-section','Phone-section']){
+      // Tencent titles its name section "Name".
+      for(const id of ['Legal-Name-section','Name-section','Address-section','Email-Address-section','Phone-section']){
         const section=root.querySelector(`[aria-labelledby="${id}"]`), value=section?.querySelector('span[id]');
         if(value)add(section.querySelector('h4').innerText,value.innerText.trim(),value);
       }
@@ -551,7 +599,7 @@
       authorize(policiesBySelector) {
         if(!live())return;
         for(const [selector,p]of Object.entries(policiesBySelector)) {const e=handles.get(selector);if(e){policies.set(e,p);authorized.set(keys.get(e),e);}}
-        for(const [e,proposal]of proposals){if(!e.isConnected){proposals.delete(e);continue;}if(!policies.has(e)||site?.hold?.(e,policyOf))continue;proposals.delete(e);if(proposal.key==='option'){picker=e;action(proposal.value);continue;}assign(e,proposal.key,proposal.value);if(!denied.has(e)&&e.type!=='file'){e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));e.blur();}}
+        for(const [e,proposal]of proposals){if(!e.isConnected){proposals.delete(e);continue;}if(!policies.has(e)||site?.hold?.(e,policyOf))continue;proposals.delete(e);if(proposal.key==='option'){picker=e;action(proposal.value);continue;}assign(e,proposal.key,proposal.value);if(!denied.has(e)&&e.type!=='file'){e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));leave(e);}}
         for(const [selector,p]of Object.entries(policiesBySelector)){
           const e=handles.get(selector);
           // A pressed-state choice button (Ashby yes/no): press the one whose text is the approved answer.
@@ -563,7 +611,7 @@
             (site?.fill==='direct'||config.direct) && p.ref?.startsWith('profile:') && e.matches('input,textarea,select') && !prompt(e))){
             if(e.type==='file')void upload(null,e);
             else if(site?.hold?.(e,policyOf))proposals.set(e,{key:'value',value:p.value});
-            else if(!matches(e,p)){assign(e,'value',p.value);if(!denied.has(e)){e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));e.blur();}}
+            else if(!matches(e,p)){assign(e,'value',p.value);if(!denied.has(e)){e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));leave(e);}}
           }
         }
         for(const e of rowActions)if(e.isConnected)action(e);
@@ -571,7 +619,9 @@
       start() {
         if(started)throw Error('Adapter already started');started=true;status='in-progress';
         // The adapter's deadline runs from its start; a direct fill (config.direct) never starts it, so it has none (seen live: it fired mid-verification).
-        timers.add(native.setTimeout(()=>{if(live()){report('browser','The adapter reached its bounded wait limit. Inspect the form and resume.');stop();expired=true;}},20000));
+        // An adapter that has handed over its Next/Submit click (action-pending) is done; its deadline passing while the desktop still
+        // chooses dropdowns is no stall (seen on Tencent: it fired 11 s into choosing four language levels, stopping a filled section).
+        timers.add(native.setTimeout(()=>{if(live()&&status!=='action-pending'){report('browser','The adapter reached its bounded wait limit. Inspect the form and resume.');stop();expired=true;}},20000));
         const adapter=site||createSpeedyAdapters(R).find(a=>a.id===config.adapter);
         if(!adapter)throw Error('Unknown adapter');
         const ctx={addEventListener:(target,...args)=>R.call(target,'addEventListener',args),onInvalidated:fn=>abort.signal.addEventListener('abort',fn,{once:true})};
@@ -585,12 +635,14 @@
         if(!e?.isConnected||!e.matches('input,textarea'))return false;
         e.setAttribute('data-intern-retype','');return true;
       },
-      async options(selector,query){
+      async options(selector,query,all=false){
         const e=handles.get(selector);
         if(site?.custom?.(e))return site.options(e,query);
         if(prompt(e)){
           const text=e.value;
           if(!(query||text))return browse(e);
+          // Every choice, whatever the box holds (a search for an answer that found nothing, left there by choose).
+          if(all){typeText(e,'');const found=await browse(e);dismiss(e,text);return found;}
           // A long answer worded unlike every choice finds nothing ("Data Science and Analytics; Second Major"); its first words find
           // the choices it means. Two searches at most: one that finds nothing waits ~3 s, inside the bridge's 8 s limit.
           const words=String(query||text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
@@ -737,7 +789,8 @@
           let button=current.buttons[0];
           if(button.getAttribute('data-automation-id')!==buttonId)throw Error('Authentication form changed');
           if(button.getAttribute('aria-hidden')==='true'){
-            const overlays=[...button.parentElement.querySelectorAll('[role=button]')].filter(e=>visible(e)&&/^(sign in|create account)$/.test(normalize(e.getAttribute('aria-label')||e.textContent)));
+            // Workday's click_filter overlay; Scoot labels it "Submit", Keppel's and Tencent's "Sign In".
+            const overlays=[...button.parentElement.querySelectorAll('[role=button]')].filter(e=>visible(e)&&(e.dataset.automationId==='click_filter'||/^(sign in|create account)$/.test(normalize(e.getAttribute('aria-label')||e.textContent))));
             if(overlays.length!==1)throw Error('Ambiguous authentication button');button=overlays[0];
           }
           if(performance.now()<earliest||!button.isConnected||!visible(button)||button.disabled||button.getAttribute('aria-disabled')==='true')continue;
@@ -795,7 +848,7 @@
       else if(message.command==='open_create_account')result.opened=active.openLink('createAccountLink');
       else if(message.command==='open_application')result.opened=await active.openApplication();
       else if(message.command==='auth_page')result=active.authPage();
-      else if(message.command==='options')result.options=await active.options(message.payload.selector,message.payload.query);
+      else if(message.command==='options')result.options=await active.options(message.payload.selector,message.payload.query,!!message.payload.all);
       else if(message.command==='choose')Object.assign(result,await active.choose());
       else if(message.command==='mark')result.marked=active.mark(message.payload.selector);
       else if(message.command==='authenticate')await active.authenticate(message.payload.credential);

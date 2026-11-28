@@ -42,7 +42,7 @@ ALIASES = {
     "phone": "phone", "phone number": "phone", "address line 1": "address_line1",
     "address line 2": "address_line2", "city": "city", "state": "region", "province": "region",
     "state/province": "region", "postal code": "postal_code", "zip code": "postal_code",
-    "country": "country", "country of residence": "country", "country/region of residence": "country", "country/region": "country", "linkedin": "linkedin_url", "linkedin url": "linkedin_url",
+    "country": "country", "country of residence": "country", "country/region of residence": "country", "country/region": "country", "country/region/territory": "country", "linkedin": "linkedin_url", "linkedin url": "linkedin_url",
     "github": "github_url", "website": "portfolio_url", "resume": "resume_path",
     "resume/cv": "resume_path",
     "given name(s) - western script": "first_name", "family name - western script": "last_name",
@@ -283,7 +283,8 @@ def profile_fact(field, profile: ApplicantProfile) -> Resolution:
             return Resolution(reason="Enter this date in the profile as YYYY-MM or YYYY-MM-DD.")
         attr = ROW_ALIASES.get(field.group, {}).get(label)
     else:
-        if normalized(field.label) == "country phone code" or field.split_phone:
+        # "Country Phone Code", and Tencent's "Country/Region/Territory Phone Code".
+        if re.fullmatch(r"country(\s*/\s*region)?(\s*/\s*territory)? phone code", normalized(field.label)) or field.split_phone:
             # ponytail: require an explicit separator; use a phone library if unseparated numbers must be parsed.
             if profile.phone_country_code and profile.phone_number:
                 if field.split_phone:

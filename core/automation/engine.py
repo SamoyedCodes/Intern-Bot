@@ -80,6 +80,8 @@ class ApplicationEngine:
     NOISY_POLLS = 30  # Once a page has shown it never goes quiet, later waits on it are short.
     RECEIPT_POLLS = 20
     AUTH_POLLS = 40
+    # Half-second looks for the next step after Continue: Scoot's Application Questions took over 4 s to save (after an outage).
+    STALL_POLLS = 40
     # The page's adapter stops 20 s after it starts, so fills must not wait on a slow AI reply.
     # A session's first cloud call also loads the SDK and opens a connection: ~5-6 s with Claude, seen live.
     AI_MATCH_SECONDS = 10
@@ -206,14 +208,21 @@ class ApplicationEngine:
     async def sections(self, run, profile, bridge, config):
         """Fill, verify and advance one section after another until the run needs you, reaches review or is sent."""
         last_advanced_stage = None
-        returned_to_job = False
+        # The sign-in state when the job was last reopened. A sign-in since then earns one more reopen: signed out, the reopen can be spent
+        # on the sign-in page still loading, and after signing in Tencent's Workday tried to start a second application beside the draft
+        # (400, "Something went wrong") where the job's own Apply leads to the draft. Bounded: a sign-in attempt is never repeated by itself.
+        returned_to_job = None
+        signed = lambda: (run.login_attempted, run.registration_attempted, run.authentication_attempted)
         stalls = 0
         verification_retries = 0
         repaired = set()  # Sections filled again after an AI repair; each gets one.
         refilled = set()  # Sections filled again because the form dropped approved values; each gets one.
         blanks = 0
         def stage_of(match, result, fields):
-            section = match['url'] + '|' + (result.get('section') or '|'.join(f.key for f in fields))
+            # Workday serves the same steps at /apply/applyManually when starting and at /apply when resuming; counted as two sections,
+            # each step's fields were listed twice for review, the older copy stale (seen on Tencent).
+            url = re.sub(r'(/apply)/(?:applyManually|autofillWithResume|useMyLastApplication)(?=$|[?#])', r'\1', match['url']) if match['adapter']['id'] == 'workday' else match['url']
+            section = url + '|' + (result.get('section') or '|'.join(f.key for f in fields))
             return match['adapter']['name'] + ':' + hashlib.sha256(section.encode()).hexdigest()[:10]
         for _ in range(100):
             if self._pause or self._cancel:
@@ -235,8 +244,8 @@ class ApplicationEngine:
             accounts = [a for a in found.get('accounts', []) if a['account'].get('page')]
             if accounts:
                 matches = accounts
-            if not accounts and not matches and run.account and bridge.journey and hasattr(bridge.journey, 'reopen_job') and not returned_to_job:
-                returned_to_job = True
+            if not accounts and not matches and run.account and bridge.journey and hasattr(bridge.journey, 'reopen_job') and returned_to_job != signed():
+                returned_to_job = signed()
                 problem, _ = await bridge.journey.reopen_job()
                 if problem:
                     self.intervene(run, problem, 'link')
@@ -270,8 +279,8 @@ class ApplicationEngine:
             if result.get('steps'):
                 run.steps, run.step = result['steps'], result['step']
             if run.stage == last_advanced_stage:
-                # Workday saves a step before showing the next one; give the click a few seconds to land.
-                if stalls < 8:
+                # Workday saves a step before showing the next one; give the click time to land.
+                if stalls < self.STALL_POLLS:
                     stalls += 1
                     await asyncio.sleep(.5)
                     continue
@@ -286,7 +295,10 @@ class ApplicationEngine:
                 else:
                     self.intervene(run, SIGN_IN_HANDOFF, 'verification')
                 return run
-            if fields and (run.login_attempted or run.authentication_attempted):
+            # Signed out, Workday's step list starts with "Create Account/Sign In"; it drops that step once you are in (seen on Tencent,
+            # whose page then failed before any section loaded).
+            past_sign_in = match['adapter']['id'] == 'workday' and bool(result.get('steps')) and not any(re.search(r'sign in|create account', step, re.I) for step in result['steps'])
+            if (fields or past_sign_in) and (run.login_attempted or run.authentication_attempted):
                 # An application section without a sign-in form proves the sign-in worked. Workday hides Sign Out in a menu,
                 # so signed_in alone misses it, and a stale flag would refuse the saved login once the session expires overnight.
                 run.login_attempted = run.authentication_attempted = False
@@ -307,15 +319,19 @@ class ApplicationEngine:
                         break
                 last_advanced_stage = run.stage
                 continue
-            if not fields and run.account and bridge.journey and hasattr(bridge.journey, 'reopen_job') and not returned_to_job:
-                returned_to_job = True
+            if not fields and run.account and bridge.journey and hasattr(bridge.journey, 'reopen_job') and returned_to_job != signed():
+                returned_to_job = signed()
                 problem, _ = await bridge.journey.reopen_job()
                 if problem:
                     self.intervene(run, problem, 'link')
                     return run
                 continue
-            if not fields and config['direct'] and blanks < 20:
-                # A form still rendering. The extracted script used to wait for it; a direct fill looks again, for ten seconds.
+            steps, step = result.get('steps') or [], result.get('step', -1)
+            signing_in = 0 <= step < len(steps) and re.search(r'sign in|create account', steps[step], re.I)
+            if not fields and (config['direct'] or not result.get('section') or signing_in) and blanks < 20:
+                # A form still rendering. The extracted script used to wait for it; a direct fill looks again, for ten seconds. So does any
+                # page with no heading yet, or on Workday's sign-in step: Scoot's route renders its sign-in chooser seconds after Apply
+                # Manually (its step list first), and the script started on the blank page waited out its limit there.
                 blanks += 1
                 await asyncio.sleep(.5)
                 continue
@@ -393,6 +409,10 @@ class ApplicationEngine:
                 await bridge.stop()
                 continue
             run.authentication_attempted = False
+            if fields and self.account_credential and self.account_credential.get('state') != 'verified':
+                # An application section read back without a sign-in form proves a new login works. Tencent's Workday opened its
+                # application straight after account creation, with every first scan still empty, so the check above never saw it.
+                await self.account_state(run, 'verified')
             verified = self.verify(run, profile, fields, config)
             dropped = [a for a in run.fields.values() if a.section == run.stage and a.reason.startswith(('The form did not take', 'The exact uploaded file'))]
             if dropped and run.stage not in refilled:
@@ -786,7 +806,9 @@ class ApplicationEngine:
             name = question_for(field, profile) if listed and field.group else field.label
             # A different answer the form didn't take is a new question for the AI; the same one is never sent twice.
             key = normalized(name) + ('|listed' if listed else '') + ('' if factual else '|pointer') + ('=' + normalized(str(found.value)) if mismatched else '')
-            if key in run.ai_asked:
+            # Once asked with its options listed, a question is not asked again without them: with no Yes/No to go by, the reply
+            # linked an export-control question to your citizenship (seen on Tencent's Workday).
+            if key in run.ai_asked or not listed and normalized(name) + '|listed' + ('' if factual else '|pointer') in run.ai_asked:
                 continue
             if found.reason == UNANSWERED or mismatched:
                 asked[name] = key
@@ -815,7 +837,10 @@ class ApplicationEngine:
         usable = applicable(answers, profile, run)
         # A saved question that names one of your rows is career data, like the row questions above.
         offered = lambda a: matchable(a, bool(pointers)) and (cfg['facts'] or not names_row(a.question, profile))
-        known = [a for a in usable if offered(a)]
+        # The answer a form didn't take goes as that question's answer to reword, never as a saved question to point at: a reply pointing
+        # back at it is dropped, which left Scoot's degree unanswered (the AI pointed at "Bachelor's degree" instead of naming "Degree").
+        failed = {ref for _, ref in current.values()}
+        known = [a for a in usable if offered(a) and 'answer:' + a.id not in failed]
         # Your own answers given for another application or employer are offered too, by wording alone. Each wording is offered once,
         # and only when every answer to it agrees.
         # ponytail: a wording with differing answers ("Why us?") is skipped; rank by recency if that drops too much.
@@ -915,6 +940,8 @@ class ApplicationEngine:
         if field.kind == 'radio':
             offered = any(f.kind == 'radio' and f.label == field.label and f.group == field.group and f.row == field.row and same_choice(f.option, value) for f in fields)
             return offered and field.value == same_choice(field.option, value)
+        if ref == 'profile:phone_device_type' and {normalized(str(field.value)), normalized(str(value))} <= {'mobile', 'cell', 'cellular', 'mobile phone', 'cell phone'}:
+            return True  # Workday tenants name the same device "Mobile" (Keppel) or "Cell" (Tencent).
         if field.kind in CHOICE_KINDS and not isinstance(value, bool):
             return same_choices(field.value, value)  # "Mr." for "Mr", "Singapore, SGP" for "Singapore", every skill of a list.
         if field.kind == 'spinbutton' and str(field.value).isdigit() and str(value).isdigit():
@@ -928,7 +955,9 @@ class ApplicationEngine:
         if field.kind == 'date' and re.fullmatch(r'\d{4}-\d{2}', str(value)):
             return str(field.value).startswith(str(value))  # A date the profile knows to its month: any day in it.
         # Location typeaheads add the region to the place you picked ("Singapore" becomes "Singapore, SGP" on Lever).
-        return normalized(str(field.value)) == normalized(str(value)) or bool(re.search(r'location|city', field.label, re.I)) and same_choice(field.value, value)
+        # Workday saves a website with "https://" added ("Benson.sg" comes back as "https://Benson.sg").
+        site = lambda text: re.sub(r'^https?://|/$', '', normalized(str(text)))
+        return site(field.value) == site(value) or bool(re.search(r'location|city', field.label, re.I)) and same_choice(field.value, value)
 
     async def retype(self, run, profile, fields):
         """Retype, with real keystrokes, approved values that a control shows but the site rejected.
@@ -1005,6 +1034,10 @@ class ApplicationEngine:
                 query = resolve(field, profile, run, answers).value
                 try:
                     request.options = (await self.bridge.command('options', {'selector': field.selector, 'query': '' if query is None else str(query)})).get('options', [])
+                    if not request.options and query not in (None, ''):
+                        # Nothing on a Workday prompt is worded like the answer (Scoot's Field of Study has no "Data Science"): its own
+                        # choices are listed instead, so the AI repair can name the nearest one. A command of its own, for the 8 s limit.
+                        request.options = (await self.bridge.command('options', {'selector': field.selector, 'query': '', 'all': True})).get('options', [])
                 except TimeoutError:
                     continue  # A slow search leaves this question without listed options instead of ending the run.
         self.checkpoint(run)
@@ -1067,7 +1100,11 @@ class ApplicationEngine:
         if previous and summary and all(s.get('layout') == 'workday' for s in summary):
             from core.automation.review import workday_review_error
             evidence = [a for a in run.fields.values() if a.section != run.stage and a.disposition in {'verified', 'intentionally_omitted'}]
-            error = workday_review_error(evidence, summary, profile, run, self.store.answers())
+            try:
+                login = run.account and login_address(run.account.tenant.split('/')[-1], profile.email, self.store.get('catchall_domain', ''), self.store.get('catchall_format', ''))
+            except ValueError:
+                login = ''
+            error = workday_review_error(evidence, summary, profile, run, self.store.answers(), (self.account_credential or {}).get('username') or login or '')
             if error:
                 self.intervene(run, error, 'validation')
             return not error

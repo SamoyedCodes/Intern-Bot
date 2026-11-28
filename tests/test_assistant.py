@@ -258,6 +258,13 @@ def test_only_factual_non_sensitive_questions_are_asked(field, sent):
     assert askable(field) is sent
 
 
+def test_a_reply_that_reasons_before_its_json_is_read(network):
+    # Seen with Claude: the reasoning quotes a piece of the answer before the full mapping.
+    network['payload'] = reply(text='"Cell" means the same as "Mobile", so the reply is {"value": "Cell"}.\n\n{"q1": {"value": "Cell"}}')
+    question = FormField('a', 'Phone Device Type', '', 'combobox', options=['Cell', 'Home'])
+    assert autofill(cfg(), [question], [], PERSON, {'Phone Device Type': 'Mobile'}) == {'Phone Device Type': ('value', 'Cell')}
+
+
 def test_an_unparseable_reply_fills_nothing(network):
     network['payload'] = reply(text='No idea.')
     with pytest.raises(ValueError, match='not a question mapping'):

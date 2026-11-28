@@ -45,8 +45,9 @@ globalThis.scanInternFields = (rootSelector) => {
     if (/^(month|day|year)$/i.test(label.trim()) && dateGroup) {
       const legend = text(dateGroup.querySelector('legend'));
       const context = legend.replace(/\s*\*\s*$/, '').replace(/\s*\(Actual or Expected\)$/i, '');
-      if (/^(from|to|start date|end date)$/i.test(context)) {
-        label = context + ' ' + label;
+      // A date question (Scoot's "What's the expected start date of your internship?") names its parts, so each date keeps its own answers.
+      if (context) {
+        label = /^(from|to|start date|end date)$/i.test(context) ? context + ' ' + label : context + ' — ' + label;
         dateRequired = /[*✱✳]/.test(legend);
       }
     }

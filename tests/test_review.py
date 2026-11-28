@@ -51,3 +51,41 @@ async def test_modern_workday_review_reads_labels_and_repeated_rows_without_reus
         ('Optional answer','','',0), ('Question*','Yes; Maybe','',0), ('Legal Name','Ada Example','',0),
         ('Skills','Python','',0), ('Resume/CV','resume.pdf','',0)]
     assert all(s['layout'] == 'workday' for s in summary)
+
+
+def test_tencents_workday_review_names_its_fields_differently():
+    """Tencent: Full Name with its parts, Address Line 1 and "Country/Region/Territory", a "Cell" phone for a Mobile profile,
+    the catch-all login as email, and a website saved with "https://"."""
+    profile = ApplicantProfile(first_name='Ada', last_name='Example', email='ada@example.test', country='Singapore', address_line1='12 Example St',
+        city='SG', postal_code='123456', phone_country_code='+65', phone_number='98765432', phone_device_type='Mobile', portfolio_url='ada.example')
+    run = ApplicationRun(job_url='https://example.wd1.myworkdayjobs.com/job/example', profile_snapshot=profile)
+    labels = ['Full Name', 'Given Name(s) - Western Script', 'Family Name - Western Script', 'Address Line 1', 'City', 'Postal Code',
+              'Country/Region/Territory', 'Country/Region/Territory Phone Code', 'Phone Number', 'Phone Device Type']
+    previous = [FieldAssessment(key=label, label=label, section='s', disposition='verified', kind='text') for label in labels]
+    previous.append(FieldAssessment(key='url', label='URL', section='s', disposition='verified', kind='text', group='websites'))
+    values = [('Name', 'Ada Example'), ('Address', '12 Example St\nSG 123456\nSingapore'), ('Phone', '+65 98765432 (Cell)'),
+              ('Email Address', 'example_intern@catchall.test')]
+    summary = [dict(label=label, value=value, group='', row=0, layout='workday') for label, value in values]
+    summary.append(dict(label='URL', value='https://ada.example', group='websites', row=0, layout='workday'))
+    assert workday_review_error(previous, summary, profile, run, [], 'example_intern@catchall.test') == ''
+    assert workday_review_error(previous, summary, profile, run, []) == 'Cannot reconcile email address on the saved review.'
+    summary[2]['value'] = '+65 98765432 (Home)'
+    assert workday_review_error(previous, summary, profile, run, [], 'example_intern@catchall.test') == 'Cannot reconcile phone on the saved review.'
+
+
+def test_scoots_workday_review_shows_name_and_date_parts_on_one_line():
+    """Scoot asks for the name in parts and "What's the expected start date of your internship?" as Month, Day and Year;
+    the review shows "Name: Ada Example" and 05/11/2027."""
+    profile = ApplicantProfile(first_name='Ada', last_name='Example', email='ada@example.test')
+    run = ApplicationRun(job_url='https://example.wd1.myworkdayjobs.com/job/example', profile_snapshot=profile)
+    question = "What's the expected start date of your internship?"
+    parts = {'Month': '5', 'Day': '11', 'Year': '2027'}
+    previous = [FieldAssessment(key=p, label=f'{question} — {p}', section='s', disposition='verified', kind='spinbutton') for p in parts]
+    previous += [FieldAssessment(key=l, label=l, section='s', disposition='verified', kind='text') for l in ['Given Name(s) - Western Script', 'Family Name - Western Script']]
+    answers = [ApprovedAnswer(question=f'{question} — {p}', value=v, scope='global') for p, v in parts.items()]
+    summary = [dict(label=question, value='05/11/2027', group='', row=0, layout='workday'),
+               dict(label='Email Address', value='ada@example.test', group='', row=0, layout='workday'),
+               dict(label='Name', value='Ada Example', group='', row=0, layout='workday')]
+    assert workday_review_error(previous, summary, profile, run, answers) == ''
+    summary[0]['value'] = '05/12/2027'
+    assert workday_review_error(previous, summary, profile, run, answers) == f'Cannot reconcile {question.lower()} on the saved review.'

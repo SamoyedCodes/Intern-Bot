@@ -65,6 +65,9 @@
     // Workday's own link beside the form; its header also shows a "Sign In" button (seen on UOB), which made the caption match ambiguous.
     const own=[...document.querySelectorAll(`[data-automation-id=${kind==='create'?'createAccountLink':'signInLink'}]`)].filter(visible);
     if(own.length===1){own[0].click();return true;}
+    // A sign-in chooser (Google, LinkedIn or email; seen on Scoot's Workday) beside the header's own "Sign In" button: email is the way in.
+    const email=kind==='create'?[]:[...document.querySelectorAll('button,a')].filter(e=>visible(e)&&/^sign in with email$/i.test(caption(e)));
+    if(email.length===1){email[0].click();return true;}
     const names=kind==='create'?/^(create (an? )?(account|profile)|register|sign up|signup)$/i:/^(sign in(?: with email)?|log in|login|please sign in)$/i;
     const links=[...document.querySelectorAll('a,button,[role=button]')].filter(e=>visible(e)&&names.test(caption(e))&&!e.matches('[data-automation-id=signInSubmitButton],[data-automation-id=createAccountSubmitButton]'));
     if(links.length!==1)return false;

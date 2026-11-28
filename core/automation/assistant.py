@@ -199,7 +199,13 @@ def autofill(cfg, questions, saved, profile, current=None):
         context += "\n\nCareer facts:\n" + redact(json.dumps(career_facts(profile), ensure_ascii=False), profile)
     reply = generate_text(cfg, "autofill", context)
     try:
-        replies = json.loads(re.search(r"\{.*\}", re.sub(r"<think>.*?</think>", "", reply, flags=re.S), re.S)[0])
+        # The last JSON object in the reply: a model may reason first, quoting pieces of its answer ('…so the reply is {"value": "Cell"}').
+        text, replies, start = re.sub(r"<think>.*?</think>", "", reply, flags=re.S), None, 0
+        while (start := text.find("{", start)) != -1:
+            try:
+                replies, start = json.JSONDecoder().raw_decode(text, start)
+            except ValueError:
+                start += 1
         if not isinstance(replies, dict):
             raise ValueError
     except (TypeError, ValueError):
