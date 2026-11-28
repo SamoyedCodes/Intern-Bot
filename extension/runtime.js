@@ -509,8 +509,9 @@
       if(formRoots.length>1&&config.adapter!=='account'){stop();return [];}
       await site?.annotate?.(root);  // May open what the scan must see (SuccessFactors' collapsed sections).
       const roots=[root];
-      // A control a native adapter marked in a dialog over the form (Eightfold's consent before it reads your résumé) is scanned too.
-      if(root!==document)for(const d of document.querySelectorAll('[role=dialog],[aria-modal=true]'))if(!d.contains(root)&&!root.contains(d)&&visible(d)&&d.querySelector('[data-intern-kind]'))roots.push(d);
+      // A control a native adapter marked in a dialog over the form (Eightfold's consent before it reads your résumé) is scanned too,
+      // and so is one in a part of the page it names (ByteDance's privacy box in the footer).
+      if(root!==document)for(const d of document.querySelectorAll('[role=dialog],[aria-modal=true],[data-intern-root]'))if(!d.contains(root)&&!root.contains(d)&&visible(d)&&d.querySelector('[data-intern-kind]'))roots.push(d);
       for(let i=0;i<roots.length;i++)for(const element of roots[i].querySelectorAll('*'))if(element.shadowRoot)roots.push(element.shadowRoot);
       const fields=roots.flatMap((root,index)=>scanInternFields(root).map(f=>{
         const element=root.querySelector(f.selector), selector=`control:${handles.size}`;

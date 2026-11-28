@@ -8,7 +8,7 @@ from core.automation.answers import resolve
 from core.automation.engine import ApplicationEngine
 from core.automation.extension_bridge import ExtensionBridge
 from core.automation.fields import FormField
-from core.automation.models import ApplicationRun, ApprovedAnswer, Experience
+from core.automation.models import ApplicationRun, ApprovedAnswer, Education, Experience
 from tests.support import FIXTURES, URLS, open_fixture, prepare, profile_for
 
 # The first visible text control, including inside open shadow roots.
@@ -49,7 +49,7 @@ CONTROLS = {
     'internsg': None,
     'formsg': None,
     'eightfold-pcs': None,
-    'bytedance': '<button type="button" data-test="applyResumeBtn">Submit Application</button>',
+    'bytedance': '<button type="button" data-test="applyResumeBtn">Submit</button>',
 }
 # These vendor branches hand continuation to the user instead of offering an action.
 HANDOFF_SITES = {'sap-successfactors', 'jazzhr', 'freshteam', 'pinpoint'}
@@ -403,6 +403,7 @@ async def test_eightfold_hands_a_sign_in_dialog_to_you_without_typing_into_it(co
 @pytest.mark.parametrize('site, page_text', [
     ('formsg', '<h2>Thank you for filling out the form.</h2><button>Submit another response</button>'),
     ('eightfold-pcs', '<h1>Thank you for your application, Ada!</h1><p>We will review it shortly.</p>'),
+    ('bytedance', '<div>Thanks for your interest in ByteDance.<br>We have received your resume.</div><a>View application history</a>'),
 ])
 async def test_platform_confirmation_pages_are_recognized(context, site, page_text):
     from core.automation.engine import receipt_shown
@@ -425,3 +426,68 @@ async def test_a_saved_recipe_does_not_compete_with_an_adapter_in_another_frame(
     recipe = Recipe(host='careers.example.test', origin='taught', approved=True)
     found = await ExtensionBridge(page, 'run').discover([recipe.model_dump()])
     assert [m['adapter']['id'] for m in found['matches']] == ['eightfold-pcs']
+
+
+# ByteDance's form as seen live: "formily" items whose labels are not tied to their controls, dropdowns that list their options in a
+# box appended to the body and show a pick as text (or as a tag where several are allowed), a calling code beside the number, a
+# long question with no <label>, a résumé slot that shows the received file's name, and the privacy box and Submit in a footer.
+BYTEDANCE_FORM = '''<meta charset="utf-8"><form>
+<div class="ud-formily-item" id="formily-item-attachment_resume" data-form-field-name="attachment_resume" data-form-field-i18n-name="Attachment"><div class="ud-formily-item-label"><span><label>Attachment</label><span class="ud-formily-item-asterisk">*</span></span></div>
+  <div data-test="uploadResume"><input type="file" onchange="if(!this.files.length)return;window.uploads=(window.uploads||0)+1;this.insertAdjacentHTML('afterend','<p class=uploadFile-loadedFilename title=\\''+this.files[0].name+'\\'>'+this.files[0].name+'</p>');this.value=''"></div></div>
+<div class="ud-formily-item" data-form-field-name="name" data-form-field-i18n-name="Name"><div class="ud-formily-item-label"><span><label>Name</label><span class="ud-formily-item-asterisk">*</span></span></div><input class="ud__native-input"></div>
+<div class="ud-formily-item" data-form-field-name="mobile" data-form-field-i18n-name="Mobile"><div class="ud-formily-item-label"><span><label>Mobile</label><span class="ud-formily-item-asterisk">*</span></span></div>
+  <div class="ud__select__selector" data-options="+86 （Chinese Mainland）|+65 （Singapore）" data-short><div class="ud__select__selector__selectItem">+86</div><input role="combobox" type="search"></div><input class="ud__native-input" id="mobile"></div>
+<div class="ud-formily-item" id="formily-item-education_list"><div class="apply-form-array-card-content__x">
+  <div class="ud-formily-item" data-form-field-name="school" data-form-field-i18n-name="School name"><div class="ud-formily-item-label"><span><label>School name</label></span></div><input class="ud__native-input" id="school"></div>
+  <div class="ud-formily-item" data-form-field-name="start_end_time" data-form-field-i18n-name="Start &amp; end date"><div class="ud-formily-item-label"><span><label>Start &amp; end date</label><span class="ud-formily-item-asterisk">*</span></span></div>
+    <div class="throne-biz-date-range-picker-wrapper"><input class="ud__native-input" id="from"><input class="ud__native-input" id="to"></div></div>
+  <div class="ud-formily-item" data-form-field-name="degree" data-form-field-i18n-name="Degree"><div class="ud-formily-item-label"><span><label>Degree</label></span></div>
+    <div class="ud__select__selector" id="degree" data-options="PhD|Bachelor's degree"><input role="combobox" type="search" readonly></div></div></div></div>
+<div class="ud-formily-item" data-form-field-i18n-name="Where did you hear about this opportunity? Choose the option(s) that influenced you. "><div class="ud-formily-item-label"><span>Where did you hear…<span class="ud-formily-item-asterisk">*</span></span></div>
+  <div class="ud__select__selector ud__select__selector-multiple" id="hear" data-options="Recruitment Website|Internet Search" data-tags><input role="combobox" type="search"></div></div>
+</form>
+<div class="resumeEdit-footer"><label class="resumeEdit-privacyArea"><label><span><input type="checkbox" id="privacy"></span></label><span><span>I have read and agreed to the </span><a>Privacy Policy</a></span></label>
+  <button type="button" data-test="applyResumeBtn" onclick="window.submitted=true">Submit</button></div>
+<script>
+// The month picker registers only a date that was typed and entered.
+window.months = {};
+for (const e of document.querySelectorAll('.throne-biz-date-range-picker-wrapper input')) e.addEventListener('keydown', k => { if (k.key === 'Enter') window.months[e.id] = e.value; });
+document.addEventListener('mousedown', e => {
+  const box = e.target.closest('.ud__select__selector');
+  document.querySelector('.ud__select__dropdown')?.remove();
+  if (!box) return;
+  const list = document.body.appendChild(Object.assign(document.createElement('div'), {className: 'ud__select__dropdown'}));
+  for (const option of box.dataset.options.split('|')) {
+    const item = list.appendChild(Object.assign(document.createElement('div'), {className: 'ud__select__list__item', textContent: option}));
+    item.addEventListener('mousedown', pick => {
+      pick.stopPropagation();
+      box.querySelector('.ud__select__selector__selectItem')?.remove();
+      box.insertAdjacentHTML('afterbegin', 'tags' in box.dataset ? '<span class="ud__select__selector__tag"><div class="ud__tag__content">' + option + '</div></span>'
+        : '<div class="ud__select__selector__selectItem">' + ('short' in box.dataset ? option.split(' ')[0] : option) + '</div>');
+      if (!('tags' in box.dataset)) list.remove();
+    });
+  }
+});
+</script>'''
+
+
+async def test_bytedance_names_its_controls_picks_its_dropdowns_and_asks_its_privacy_box(context, store, tmp_path):
+    resume = tmp_path / 'resume.pdf'
+    resume.write_bytes(b'%PDF fictional resume')
+    page = await open_fixture(context, 'bytedance', BYTEDANCE_FORM)
+    profile = profile_for('bytedance').model_copy(update={'phone_country_code': '+65', 'phone_number': '91234567', 'country': 'Singapore', 'resume_path': str(resume),
+                                                          'education': [Education(school='Example University', degree="Bachelor's degree", start_date='August 2025', end_date='2029-04')]})
+    run = ApplicationRun(job_url=page.url, auto_advance=False)
+    hear = 'Where did you hear about this opportunity? Choose the option(s) that influenced you.'
+    store.save_answer(ApprovedAnswer(question=hear, value='Internet Search', scope_key=run.id))
+    run = await ApplicationEngine(store).start(run, profile, ExtensionBridge(page, run.id))
+    # The footer's privacy box is the one thing left, and it is yours to tick.
+    assert [i.question for i in run.interventions] == ['I have read and agreed to the Privacy Policy'], run.interventions
+    store.save_answer(ApprovedAnswer(question='I have read and agreed to the Privacy Policy', value=True, scope_key=run.id))
+    run = await ApplicationEngine(store).start(run, profile, ExtensionBridge(page, run.id))
+    assert run.status == 'ready_for_review', run.interventions
+    assert [await page.locator(s).input_value() for s in ('[data-form-field-name=name] > input', '#mobile', '#school')] == ['Ada Example', '91234567', 'Example University']
+    assert [await page.locator(s).inner_text() for s in ('.ud__select__selector__selectItem >> nth=0', '#degree .ud__select__selector__selectItem', '#hear .ud__tag__content')] == ['+65', "Bachelor's degree", 'Internet Search']
+    assert await page.evaluate('window.uploads') == 1 and await page.locator('#privacy').is_checked()
+    assert await page.evaluate('window.months') == {'from': '2025-08', 'to': '2029-04'}
+    assert not await page.evaluate('Boolean(window.submitted)')

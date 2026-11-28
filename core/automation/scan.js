@@ -19,6 +19,9 @@
     const labelled = (e.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => text((root.getElementById ? root : document).getElementById(id))).filter(Boolean).join(' ');
     const ownLabel = [...(e.labels || [])].map(labelText).join(' ');
     const fieldset = e.closest('fieldset,[role=radiogroup],[data-automation-id="formField"]');
+    // A checkbox whose label wraps only the box, with its wording beside it ("I have read and agree to the User Agreement", ByteDance's sign-in).
+    const beside = e.type === 'checkbox' && !ownLabel && e.labels?.[0]?.parentElement;
+    const besideLabel = beside && beside.querySelectorAll('input').length === 1 ? labelText(beside).slice(0, 300) : '';
     const uploadContainer = e.closest('[data-automation-id="resumeUpload"],[role="group"][aria-labelledby="Resume/CV-section"]');
     const receipt = e.getAttribute('data-automation-id') === 'file-upload-item' ? e : e.type === 'file' ? uploadContainer?.querySelector('[data-automation-id="file-upload-item"]') : null;
     const uploaded = !!receipt;
@@ -35,7 +38,7 @@
     const question = choiceGroup && [...choiceGroup.querySelectorAll('legend,label,.application-label')].find(l => !l.querySelector('input'));
     const groupQuestion = question ? labelText(question).replace(/\s*[*✱]\s*$/, '') : '';
     // A native adapter names controls the generic rules cannot (data-intern-label/-kind/-value).
-    let label = e.getAttribute('data-intern-label') || listboxLabel || labelled || uploadLabel || e.getAttribute('aria-label') || ownLabel || text(fieldset?.querySelector('legend,label')) || (resumeUpload ? 'Resume' : '') || groupQuestion || e.getAttribute('data-automation-id') || e.name || '';
+    let label = e.getAttribute('data-intern-label') || listboxLabel || labelled || uploadLabel || e.getAttribute('aria-label') || ownLabel || besideLabel || text(fieldset?.querySelector('legend,label')) || (resumeUpload ? 'Resume' : '') || groupQuestion || e.getAttribute('data-automation-id') || e.name || '';
     if (e.type === 'checkbox' && e.closest('[data-automation-id$="-CheckboxGroup"]')) {
       const question = text(e.closest('[data-automation-id^="formField-"]')?.querySelector('legend'));
       if (question) label = question + ' — ' + label;
@@ -99,7 +102,7 @@
     const option = radio ? choiceText(e) : '';
     return {key, label: label.replace(/\s*\*\s*$/, '').trim(), selector: `[data-intern-control="${index}"]`,
       kind: type, value, options, option, group, row, uploaded,
-      split_phone: e.id === 'phoneNumber--phoneNumber' && !!root.querySelector('[id="phoneNumber--countryPhoneCode"]'),
+      split_phone: e.hasAttribute('data-intern-split-phone') || e.id === 'phoneNumber--phoneNumber' && !!root.querySelector('[id="phoneNumber--countryPhoneCode"]'),
       required: dateRequired || !!e.required || e.getAttribute('aria-required') === 'true' || /[*✱✳]/.test(label) || starred(question) || [...(e.labels || [])].some(starred),
       disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true',
       invalid: [...(e.closest('fieldset,[data-automation-id="formField"]')?.querySelectorAll('[data-automation-id="inputAlert"]') || [])].some(a=>visible(a)&&text(a)) || e.getAttribute('aria-invalid') === 'true' || nativeInvalid(e) || (uploaded && (!receipt.querySelector('[data-automation-id="file-upload-successful"]') || uploadContainer.querySelectorAll('[data-automation-id="file-upload-item"]').length !== 1)),

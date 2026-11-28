@@ -135,6 +135,9 @@ def account_context(url: str) -> AccountContext | None:
             return None
         return AccountContext(provider="sap-successfactors", tenant=p.hostname + "/" + companies[0],
                               login_url="https://" + p.hostname + "/career?" + urlencode({"company": companies[0]}))
+    if name == "ByteDance":
+        # One employer on its own host: the form, its sign-in and the pages between share one login.
+        return AccountContext(provider="bytedance", tenant=p.hostname, login_url="https://" + p.hostname)
     # Shared hiring/identity providers cannot safely fall back to a hostname-only login.
     if name or re.search(r"(^|\.)(google|microsoftonline|live|apple|linkedin|auth0|okta)\.com$", p.hostname):
         return None

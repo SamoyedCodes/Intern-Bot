@@ -1184,4 +1184,8 @@ class ApplicationEngine:
             if self._pause or self._cancel:
                 break
             await asyncio.sleep(.25)
+        # A puzzle shown only once Submit is pressed (ByteDance's slider): the send goes through when you solve it.
+        if await self.bridge.page.locator('.captcha_verify_container').first.is_visible():
+            self.intervene(run, 'The site asks for a puzzle only you can solve before it accepts the application. Solve it in Chromium, then resume: Intern-Bot marks the application sent when the site confirms it.', 'verification')
+            return
         self.intervene(run, 'Submission was attempted once, but an employer receipt could not be verified. Inspect the browser or confirm it manually; automatic resubmission is disabled.', 'verification')

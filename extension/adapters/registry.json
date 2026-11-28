@@ -35,6 +35,7 @@
     "name": "ByteDance",
     "pattern": [
       "^https://jobs\\.bytedance\\.com/(?!(?:[a-z-]+/)?position/)"
-    ]
+    ],
+    "receipt": "We have received your resume."
   }
 ]

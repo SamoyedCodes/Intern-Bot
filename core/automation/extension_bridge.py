@@ -24,6 +24,9 @@ class ExtensionBridge:
         page.on('request', self._request_started)
         page.on('requestfinished', lambda request: self.requests.pop(request, None))
         page.on('requestfailed', lambda request: self.requests.pop(request, None))
+        # A request the listing was still making when its Apply link left for another host never reports back (seen live:
+        # joinbytedance.com's login_status fetch, cut off on the way to jobs.bytedance.com), and would keep every section waiting.
+        page.on('framenavigated', lambda frame: frame == page.main_frame and self._left_hosts())
 
     @property
     def pending(self):
@@ -31,6 +34,10 @@ class ExtensionBridge:
         after PENDING_SECONDS, so it cannot keep a section waiting until the run gives up."""
         fresh = time.monotonic() - self.PENDING_SECONDS
         return {request for request, at in self.requests.items() if at > fresh}
+
+    def _left_hosts(self):
+        hosts = {urlsplit(url).hostname for url in (self.page.url, (self.binding or {}).get('url') or self.page.url)}
+        self.requests = {request: at for request, at in self.requests.items() if urlsplit(request.url).hostname in hosts}
 
     def sync_page(self):
         if self.journey and self.page != self.journey.page:
@@ -87,7 +94,8 @@ class ExtensionBridge:
 
     async def discover(self, recipes=()):
         self.sync_page()
-        for _ in range(20):
+        quiet = 0
+        for attempt in range(150):
             result = await self.command('discover', {'url': self.page.url, 'recipes': list(recipes)})
             if result.get('problem') == 'A unique application tab could not be identified.':
                 nonce = secrets.token_urlsafe(24)
@@ -97,6 +105,11 @@ class ExtensionBridge:
                 if self.journey:
                     self.journey.expected.clear()
                 return result
+            # A client-rendered page (ByteDance's form, or the sign-in it shows instead) is blank while it fetches what it will show:
+            # two seconds as before, then for as long as the employer's own requests keep coming, up to fifteen.
+            quiet = 0 if self.pending else quiet + 1
+            if attempt >= 19 and quiet >= 5:
+                break
             await asyncio.sleep(.1)
         return result
 

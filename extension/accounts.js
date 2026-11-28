@@ -6,12 +6,19 @@
   function controls(){
     const passwords=[...document.querySelectorAll('input[type=password]')].filter(visible);
     const roots=[...new Set(passwords.map(e=>e.closest('form')||document))];
-    const root=roots.length===1?roots[0]:document;
+    let root=roots.length===1?roots[0]:document;
     const inputs=[...root.querySelectorAll('input')].filter(visible);
     const emails=inputs.filter(e=>e.type==='email'||['email','username'].includes(e.autocomplete)||e.matches('[data-automation-id=email]')||e.type==='text'&&/e.?mail|username|user.?id/i.test(text(e)));
-    let buttons=[...root.querySelectorAll('button,input[type=submit],[role=button]')].filter(visible).filter(e=>
+    const named=box=>[...box.querySelectorAll('button,input[type=submit],[role=button]')].filter(visible).filter(e=>
       e.matches('[data-automation-id=signInSubmitButton],[data-automation-id=createAccountSubmitButton]')||
       /^(sign in|log in|login|create (an? )?(account|profile)|register|sign up|signup)$/i.test(caption(e)));
+    let buttons=named(root);
+    // ByteDance keeps Sign in and its agreement box beside the form, not in it, next to a link-styled "Create account" that only
+    // switches forms: the nearest box around the form that holds a real button is read (and scanned) as the form.
+    if(!buttons.length&&root!==document)for(let box=root.parentElement;box&&box!==document.body;box=box.parentElement){
+      const beside=named(box).filter(e=>!e.matches('[class*="btn-link"]'));
+      if(beside.length){root=box;buttons=beside;break;}
+    }
     const workday=buttons.filter(e=>e.matches('[data-automation-id=signInSubmitButton],[data-automation-id=createAccountSubmitButton]'));
     if(workday.length)buttons=workday;
     else if(buttons.length>1){

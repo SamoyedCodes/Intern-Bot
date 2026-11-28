@@ -89,6 +89,16 @@ async def test_an_unconfirmed_submission_is_never_retried(context, store, monkey
     assert not run.submission_confirmed and await page.evaluate('window.submissions') == 1
 
 
+async def test_a_puzzle_shown_after_submit_is_yours_to_solve_and_the_receipt_confirms_on_resume(context, store, monkeypatch):
+    monkeypatch.setattr(ApplicationEngine, 'RECEIPT_POLLS', 4)
+    page = await open_fixture(context, 'greenhouse', greenhouse(handler=COUNT_SUBMISSION + ";document.body.insertAdjacentHTML('beforeend','<div class=captcha_verify_container>Drag the slider to fit the puzzle</div>')"))
+    run = await apply_and_send(store, page, ApplicationRun(job_url=page.url))
+    assert run.submission_attempted and not run.submission_confirmed and 'puzzle' in run.interventions[0].message
+    await page.evaluate("document.body.innerHTML='<h1>Application submitted</h1>'")  # You solved it; the site accepts the send.
+    await ApplicationEngine(store).resume(run, profile_for('greenhouse'), ExtensionBridge(page, run.id))
+    assert run.submission_confirmed
+
+
 @pytest.mark.parametrize('stop, status', [('pause', 'needs_input'), ('cancel', 'cancelled')])
 async def test_stopping_a_waiting_adapter_blocks_late_writes(context, store, stop, status, monkeypatch):
     monkeypatch.setattr(engine_module, 'DIRECT_FILL', set())  # The extracted script, as on Workday: it waits for its form.
