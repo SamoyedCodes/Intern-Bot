@@ -54,6 +54,18 @@ CAPTCHA_SEND = "This form ends in a CAPTCHA only you can tick. Tick it and press
 # ponytail: one site at a time, each checked on a live posting first. Workday stays out: only its script adds the education,
 # experience and language rows.
 DIRECT_FILL = {'ashby', 'greenhouse'}
+# "How did you hear about us?" never matters, on any site (your rule, 2026-11-23): any one of the form's options is picked for it.
+HEARD = re.compile(r"\b(?:how|where) did you (?:first )?(?:hear|learn|find out|know|come across|see)\b.{0,30}\b(?:about|of)\b|\bhow did you find (?:us|this)\b", re.I)
+
+
+def heard_option(options):
+    """The employer's own careers site or website when listed (true of a posting you opened there), else the first option that asks
+    nothing more: no referrer's name, no "please specify", and none of a Workday prompt's category rows."""
+    real = [o for o in options if normalized(o) not in {'', 'select one', 'please select', 'select', '--'} and not re.search(r'^partial list|^all$', o, re.I)]
+    plain = [o for o in real if not re.search(r'referr|\bothers?\b|specify|agency|recruiter', o, re.I)]
+    return next((o for o in plain if re.search(r'\bcareers?\b|website|company site|corporate site', o, re.I)), (plain or real or [''])[0])
+
+
 TYPED_KINDS = {'text', 'textarea', 'spinbutton', 'tel', 'email', 'url', 'number', 'date'}
 REJECTED_ACCOUNT = "The employer didn't accept the new account. It may already exist: sign in or reset the password in Chromium, save that login under Profile → Employer accounts, then resume."
 
@@ -766,7 +778,31 @@ class ApplicationEngine:
             self.intervene(run, str(exc), 'verification')
             return False
 
+    def pick_heard(self, run, profile, fields, listed=None):
+        """Answer a "how did you hear about us" choice the saved answers don't fit with one of the form's options, for this application.
+        listed: options listed by opening the dropdowns, by field key. Returns how many were picked."""
+        answers, picked = self.store.answers(), 0
+        for field in fields:
+            options = field.options or (listed or {}).get(field.key) or [f.option for f in fields if f.kind == 'radio' and f.label == field.label and f.option]
+            if field.group or field.kind not in CHOICE_KINDS or not HEARD.search(field.label) or not options:
+                continue
+            found = resolve(field, profile, run, answers).value
+            if found not in (None, '') and not isinstance(found, bool) and any(same_choice(o, found) for o in options):
+                continue
+            choice = heard_option(options)
+            if not choice:
+                continue
+            # This application's earlier answer to it (an AI match from another employer's wording) is one the form doesn't list.
+            for answer in answers:
+                if answer.scope == 'application' and answer.scope_key == run.id and asks(answer, field.label):
+                    self.store.delete_answer(answer.id)
+            self.store.save_answer(ApprovedAnswer(question=field.label, value=choice, profile_name=run.profile_name, scope='application', scope_key=run.id, origin='ai'))
+            self.store.record_event(run.id, 'answer_ai', run.stage, f'Picked “{choice}” for “{field.label}”: any option will do there.')
+            answers, picked = self.store.answers(), picked + 1
+        return picked
+
     async def authorize(self, run, profile, fields):
+        self.pick_heard(run, profile, fields)
         await self.ai_autofill(run, profile, fields)
         answers = self.store.answers()
         policies = {}
@@ -797,8 +833,8 @@ class ApplicationEngine:
             # A personal or legal question goes as wording only, to be pointed at your saved answer or profile field; your answer to
             # one never leaves, so it has no repair.
             factual = askable(field, standing)
-            if not (factual or pointer_only(field)):
-                continue
+            if not (factual or pointer_only(field)) or field.kind in CHOICE_KINDS and HEARD.search(field.label):
+                continue  # A "how did you hear about us" choice is picked by pick_heard, from the form's own options.
             found = resolve(field, profile, run, answers)
             mismatched = factual and listed and field.options and found.value is not None and not isinstance(found.value, bool) and not any(same_choice(o, found.value) for o in field.options)
             # A row's listed question is asked and answered under its row's name ("Language — Chinese (Mandarin)"): saved under the bare
@@ -1022,7 +1058,8 @@ class ApplicationEngine:
         listed = [replace(field, options=request.options) for request in run.interventions if request.options and request.field_key
                   for field in fields if field.key == request.field_key and field.kind in CHOICE_KINDS
                   and not (field.options and resolve(field, profile, run, answers).reason == UNANSWERED)]
-        return await self.ai_autofill(run, profile, listed, listed=True) if listed else 0
+        picked = self.pick_heard(run, profile, fields, {r.field_key: r.options for r in run.interventions if r.options and r.field_key})
+        return picked + (await self.ai_autofill(run, profile, listed, listed=True) if listed else 0)
 
     async def list_options(self, run, profile, fields):
         # Workday dropdowns render their options only while open; list them so the answer can be an exact choice.

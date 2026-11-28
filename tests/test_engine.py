@@ -1212,18 +1212,18 @@ async def test_the_ai_repair_matches_an_answer_to_a_listed_option_once_per_appli
     store.put('ai_provider', 'compatible')
     store.put('compatible_model', 'qwen3:8b')  # A model on this Mac may see your answers.
     run = ApplicationRun(job_url='https://uob.wd3.myworkdayjobs.com/en-US/UOBExternal/job/x/apply')
-    store.save_answer(ApprovedAnswer(question='How Did You Hear About Us?', value='Company Website', scope='global', profile_name=run.profile_name))
-    field = FormField('heard', 'How Did You Hear About Us?', '', 'combobox', required=True)
+    store.save_answer(ApprovedAnswer(question='Preferred Work Location', value='Head office', scope='global', profile_name=run.profile_name))
+    field = FormField('location', 'Preferred Work Location', '', 'combobox', required=True)
     sent = []
     monkeypatch.setattr(engine_module, 'autofill', lambda cfg, questions, saved, profile, current=None:
-                        sent.append((questions[0].options, current)) or {questions[0].label: ('value', 'UOB Careers Website')})
+                        sent.append((questions[0].options, current)) or {questions[0].label: ('value', 'UOB Plaza')})
     engine = ApplicationEngine(store)
     assert not engine.verify(run, ApplicantProfile(), [field], {'files': {}})
-    run.interventions[0].options = ['UOB Careers Website', 'LinkedIn']  # Listed by opening the dropdown.
+    run.interventions[0].options = ['UOB Plaza', 'Alexandra']  # Listed by opening the dropdown.
     assert await engine.repair(run, ApplicantProfile(), [field]) == 1
-    assert sent == [(['UOB Careers Website', 'LinkedIn'], {field.label: 'Company Website'})]
+    assert sent == [(['UOB Plaza', 'Alexandra'], {field.label: 'Head office'})]
     found = resolve(field, ApplicantProfile(), run, store.answers())
-    assert (found.value, found.ai) == ('UOB Careers Website', True)
+    assert (found.value, found.ai) == ('UOB Plaza', True)
     assert next(a for a in store.answers() if a.origin == 'ai').scope == 'employer'  # The same employer's form reuses it without a call.
     # A resume (a new engine) never sends the same question again.
     assert await ApplicationEngine(store).repair(run, ApplicantProfile(), [field]) == 0 and len(sent) == 1
@@ -1233,9 +1233,9 @@ async def test_a_cloud_provider_without_career_facts_never_receives_your_answers
     store.put('ai_provider', 'gemini')
     store._vault().set('gemini-api-key', 'key')
     run = ApplicationRun(job_url='https://uob.wd3.myworkdayjobs.com/job')
-    store.save_answer(ApprovedAnswer(question='How Did You Hear About Us?', value='Company Website', scope='global', profile_name=run.profile_name))
+    store.save_answer(ApprovedAnswer(question='Preferred Work Location', value='Head office', scope='global', profile_name=run.profile_name))
     sent = ai_questions(monkeypatch, {})
-    field = FormField('heard', 'How Did You Hear About Us?', '', 'combobox', options=['UOB Careers Website'])
+    field = FormField('location', 'Preferred Work Location', '', 'combobox', options=['UOB Plaza'])
     assert await ApplicationEngine(store).ai_autofill(run, ApplicantProfile(), [field], listed=True) == 0
     assert sent == []
 
@@ -1304,23 +1304,23 @@ async def test_the_repair_skips_options_already_sent_and_retries_only_a_new_answ
     run = ApplicationRun(job_url='https://keppel.wd3.myworkdayjobs.com/job')
     sent = ai_questions(monkeypatch, {})
     radio = FormField('r', 'Have you worked with us before?', '', 'radio', options=['Yes', 'No'], option='No', required=True)
-    heard = FormField('h', 'How Did You Hear About Us?', '', 'combobox', required=True)
+    location = FormField('h', 'Preferred Work Location', '', 'combobox', required=True)
     engine = ApplicationEngine(store)
-    assert not engine.verify(run, ApplicantProfile(), [radio, heard], {'files': {}})
+    assert not engine.verify(run, ApplicantProfile(), [radio, location], {'files': {}})
     for request in run.interventions:
-        request.options = request.options or ['Company Website', 'LinkedIn']  # Listed by opening the dropdown.
-    await engine.repair(run, ApplicantProfile(), [radio, heard])
-    assert [labels for labels, *_ in sent] == [['How Did You Hear About Us?']]  # The radio's options went with the first request.
-    store.save_answer(ApprovedAnswer(question=heard.label, value='Company careers page', scope_key=run.id, profile_name=run.profile_name))
-    monkeypatch.setattr(engine_module, 'autofill', lambda cfg, questions, saved, profile, current=None: sent.append(current) or {heard.label: ('value', 'Company Website')})
-    await engine.repair(run, ApplicantProfile(), [radio, heard])
-    await engine.repair(run, ApplicantProfile(), [radio, heard])
-    assert sent[1:] == [{heard.label: 'Company careers page'}]  # Your new answer is matched once, never again.
+        request.options = request.options or ['Head office', 'Alexandra']  # Listed by opening the dropdown.
+    await engine.repair(run, ApplicantProfile(), [radio, location])
+    assert [labels for labels, *_ in sent] == [['Preferred Work Location']]  # The radio's options went with the first request.
+    store.save_answer(ApprovedAnswer(question=location.label, value='Main office', scope_key=run.id, profile_name=run.profile_name))
+    monkeypatch.setattr(engine_module, 'autofill', lambda cfg, questions, saved, profile, current=None: sent.append(current) or {location.label: ('value', 'Head office')})
+    await engine.repair(run, ApplicantProfile(), [radio, location])
+    await engine.repair(run, ApplicantProfile(), [radio, location])
+    assert sent[1:] == [{location.label: 'Main office'}]  # Your new answer is matched once, never again.
     # Seen live on Keppel: your answer for this application outranked the AI's match at the same scope, so the form never got it.
-    assert resolve(heard, ApplicantProfile(), run, store.answers()).value == 'Company Website'
+    assert resolve(location, ApplicantProfile(), run, store.answers()).value == 'Head office'
     yours = next(a for a in store.answers() if a.origin == 'you')
-    store.save_answer(yours.model_copy(update={'value': 'LinkedIn'}))
-    assert resolve(heard, ApplicantProfile(), run, store.answers()).value == 'LinkedIn'  # A changed answer of yours wins again.
+    store.save_answer(yours.model_copy(update={'value': 'Alexandra'}))
+    assert resolve(location, ApplicantProfile(), run, store.answers()).value == 'Alexandra'  # A changed answer of yours wins again.
 
 
 async def test_a_listed_row_question_is_matched_for_its_own_row_only(store, monkeypatch):
@@ -1483,3 +1483,14 @@ def test_tenant_wordings_of_the_same_value_hold():
     assert holds('Phone Device Type', 'Cell', 'Mobile', 'profile:phone_device_type')  # Tencent's "Cell", Keppel's "Mobile"
     assert not holds('Phone Device Type', 'Home', 'Mobile', 'profile:phone_device_type')
     assert holds('URL', 'https://Benson.example', 'Benson.example')  # Workday adds the scheme when it saves a website
+    assert not holds('URL', 'https://other.example', 'Benson.example')
+
+
+def test_a_how_did_you_hear_question_takes_any_plain_option():
+    # Ben's rule for every site: the answer does not matter, so one is picked rather than asked.
+    from core.automation.engine import HEARD, heard_option
+    assert HEARD.search('How Did You Hear About Us?') and HEARD.search('Where did you first learn about this role?')
+    assert not HEARD.search('Did you hear back from us?')
+    assert heard_option(['Select One', 'Employee Referral', 'LinkedIn', 'Scoot Career Site', 'Others']) == 'Scoot Career Site'
+    assert heard_option(['Referral', 'Job Fair', 'Others (please specify)']) == 'Job Fair'
+    assert heard_option(['Job Portals - MyCareersFuture', 'Scoot Career Site']) == 'Scoot Career Site'  # Scoot's: a job portal named "Careers"
