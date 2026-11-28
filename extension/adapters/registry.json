@@ -37,5 +37,14 @@
       "^https://jobs\\.bytedance\\.com/(?!(?:[a-z-]+/)?position/)"
     ],
     "receipt": "We have received your resume."
+  },
+  {
+    "id": "careersgov",
+    "name": "Careers@Gov",
+    "pattern": [
+      "^https://www\\.careers\\.hrp\\.gov\\.sg/sap/bc/ui5_ui5/sap/zgercfa00[34]/",
+      "i"
+    ],
+    "receipt": "Job application submitted"
   }
 ]

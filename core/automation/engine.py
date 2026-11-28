@@ -43,7 +43,7 @@ async def receipt_shown(page, url, recipe=None):
         if await receipt.is_visible() and normalized(await receipt.inner_text()) in known:
             return True
     # A hand-written adapter names its confirmation line (registry.json "receipt"), whatever element the site renders it in.
-    line = next((a['receipt'] for a in ADAPTER_REGISTRY if a.get('receipt') and re.search(a['pattern'][0], frames[0].url)), '')
+    line = next((a['receipt'] for a in ADAPTER_REGISTRY if a.get('receipt') and re.search(a['pattern'][0], frames[0].url, re.I if 'i' in ''.join(a['pattern'][1:2]) else 0)), '')
     return bool(line) and normalized(line) in normalized(await frames[0].inner_text('body'))
 
 
@@ -90,7 +90,7 @@ class ApplicationEngine:
     # Bounded polls (~0.1s and 0.25s apart); tests shrink them to fail fast.
     SECTION_POLLS = 210
     NOISY_POLLS = 30  # Once a page has shown it never goes quiet, later waits on it are short.
-    RECEIPT_POLLS = 20
+    RECEIPT_POLLS = 240  # Careers@Gov takes ~25 s to confirm a submission, Scoot's Workday over 5 s; a read-only wait costs nothing.
     AUTH_POLLS = 40
     # Half-second looks for the next step after Continue: Scoot's Application Questions took over 4 s to save (after an outage).
     STALL_POLLS = 40
@@ -108,6 +108,7 @@ class ApplicationEngine:
         self.retyped = set()  # Fields already retyped with real keystrokes by this engine.
         self.account_credential = None
         self.verification_returned = False
+        self.codes_entered = 0  # Authenticator codes typed in this pass; a code the site keeps refusing goes to you.
         self.noisy = False  # This page never goes quiet (it polls or animates): two matching reads stand in for quiet.
 
     def pause(self):
@@ -153,6 +154,7 @@ class ApplicationEngine:
             bridge.journey = ApplicationJourney(run, bridge.page)
         self.account_credential = credential
         self.verification_returned = False
+        self.codes_entered = 0  # Authenticator codes typed in this pass; a code the site keeps refusing goes to you.
         self._pause = self._cancel = self.noisy = False
         self.recipe = recipe_for(self.store, run.job_url)
         if run.is_submitted:
@@ -617,6 +619,27 @@ class ApplicationEngine:
                 if credential:
                     await self.account_state(run, 'verified')
                 return True
+            if auth['page'] == 'otp':
+                code = credential and self.codes_entered < 2 and await asyncio.to_thread(self.store._vault().one_time_code, context)
+                if not code:
+                    self.intervene(run, 'Enter the sign-in code from your authenticator app in Chromium, then resume. Saving the login\'s one-time password in 1Password lets Intern-Bot enter it.' if credential and not self.codes_entered else 'The site did not accept the authenticator code from 1Password. Enter the code in Chromium, then resume.', 'verification')
+                    run.interventions[-1].field_key = 'account-challenge'
+                    self.checkpoint(run)
+                    return False
+                self.codes_entered += 1
+                self.store.record_event(run.id, 'code_entered', run.stage, f'Entered the authenticator code from 1Password on {context.tenant}.')
+                document = (bridge.binding or {}).get('document')
+                await bridge.command('enter_code', {'code': code})
+                # hrp.gov.sg takes seconds to answer a code; asked again meanwhile, the bot typed it twice (seen live). A refused code
+                # comes back as a new page, which gets one more try.
+                for _ in range(self.AUTH_POLLS * 6):
+                    await asyncio.sleep(.25)
+                    if self._pause or self._cancel:
+                        return False
+                    found = await bridge.discover()
+                    if not any(a['document'] == document and a['account'].get('page') == 'otp' for a in found.get('accounts', [])):
+                        break
+                return True
             if auth['page'] == 'verification':
                 if credential and credential.get('state') == 'creation_attempted':
                     await self.account_state(run, 'pending_verification')
@@ -742,7 +765,10 @@ class ApplicationEngine:
             if self._pause or self._cancel:
                 return False
             await bridge.command('authenticate', {'credential': {'username': credential['username'], 'password': credential['password']}})
-            for _ in range(self.AUTH_POLLS):
+            for poll in range(self.AUTH_POLLS * 6):
+                # A sign-in whose next page is still coming (hrp.gov.sg's took over 10 s to answer) is waited out, for a minute at most.
+                if poll >= self.AUTH_POLLS and not any(r.resource_type == 'document' for r in getattr(bridge, 'requests', {})):
+                    break
                 await asyncio.sleep(.25)
                 if self._pause or self._cancel:
                     return False
@@ -1096,6 +1122,9 @@ class ApplicationEngine:
             elif unlabelled:
                 matched = field.value not in ('', False) and not field.invalid
                 reason = 'This field has no readable label. Set it in Chromium, then resume.'
+            elif resolution.value is None and (field.readonly or field.disabled) and field.value not in ('', False) and not field.invalid:
+                # The site's own record, which you can't change here (Careers@Gov's ID number, from your portal account): the review shows it.
+                matched = True
             elif resolution.value is None:
                 matched = False
                 reason = resolution.reason

@@ -71,6 +71,10 @@ def test_job_identity_keeps_the_job_selecting_query(first, second):
     ('https://jobs.bytedance.com/en/position/application', ''),  # The header's "Apply": a guide, not an application.
     ('https://joinbytedance.com/search/7634521917428910341', ''),  # The listing: its Apply link leads to the form.
     ('https://jobs.bytedance.com.evil.test/en/resume/1/apply', ''),
+    ('https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA004/index.html#/JobDescription/18105747/005056a3', 'Careers@Gov'),
+    ('https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html', 'Careers@Gov'),  # The application its Apply Now opens.
+    ('https://jobs.careers.gov.sg/jobs/hrp/18105747/005056a3', ''),  # The listing: the desktop opens the HR Portal from its address.
+    ('https://www.careers.hrp.gov.sg.evil.test/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html', ''),
     ('https://careers.example.test/job/1', ''),
     ('https://boards.greenhouse.io.evil.test/example/jobs/1', ''),
     ('https://jobs.lever.co.evil.test/example/1', ''),

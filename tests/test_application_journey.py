@@ -7,6 +7,7 @@ from core.automation.engine import ApplicationEngine
 from core.automation.extension_bridge import ExtensionBridge
 from core.automation.journey import ApplicationJourney
 from core.automation.models import ApplicationRun, InterventionRequest
+from core.automation.review import review_values
 from core.automation.service import AutomationService
 from tests.support import profile_for
 from tests.test_accounts import SAP, signup
@@ -235,3 +236,74 @@ async def test_a_bytedance_listing_signs_in_with_the_saved_login_once_you_agree(
     assert sent == ['ada@example.test,SavedFixture1!,true']
     assert '/resume/42/apply' in page.url and journey.permits(page.url)
     assert await page.locator('[data-form-field-name=name] input').input_value() == 'Ada Example'
+
+
+# Careers@Gov as seen live: the listing's Apply opens the HR Portal in a popup, so the desktop opens the portal's job page from the
+# listing's address. Its Apply Now (a UI5 button, deaf to click(), and to any press before the page's AppActionSet call answers)
+# leads to hrp.gov.sg's sign-in, whose LOGIN its boxes' keyup enables, then to an authenticator code box (type=password, name=otp)
+# whose LOGIN often never enables, then to the application. That page's values come from your portal profile after its fields are
+# drawn, the ID number read-only; SUBMIT opens a Submission Declaration whose I AGREE sends it.
+@pytest.mark.parametrize('portal_name', ['Ada Example', 'Example Ada'])
+async def test_a_careers_gov_listing_signs_in_with_the_saved_login_and_its_authenticator_code(fresh_context, store, vault, portal_name):
+    listing = 'https://jobs.careers.gov.sg/jobs/hrp/42/005056a3-d347-1fe1'
+    portal = 'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA004/index.html#/JobDescription/42/005056a3-d347-1fe1'
+    sent = []
+    async def serve(route):
+        request, url = route.request, route.request.url
+        if 'AppActionSet' in url:
+            await asyncio.sleep(3)  # Seen live: 4 s, answered after the page had been quiet for over a second.
+            body = '{}'
+        elif 'ZGERCFA004' in url:
+            press = "onpointerup=\"window.answered && location.assign('https://www.hrp.gov.sg/sso/login?service=portal')\""
+            body = ('<div class="sapMVBox"><div id="__xmlview0--titleJD">Data Intern</div><span class="sapMLabel">Department of Examples</span></div>'
+                    f'<button id="__xmlview0--applyButtonJDO" {press}>APPLY NOW</button><button id="__xmlview0--applyButtonJD" {press}>APPLY NOW</button>'
+                    "<script>fetch('/sap/opu/odata/sap/ZGERCGS002_SRV/AppActionSet').then(() => window.answered = true)</script>")
+        elif 'ZGERCFA003' in url:
+            body = ('<a href="/logout">LOG OUT</a><div class="sapMInputBase"><label id="__label3" class="sapMLabelRequired">Full name</label>'
+                    '<input id="__xmlview0--ipName-inner" aria-labelledby="__label3"></div>'
+                    '<div class="sapMInputBase"><label id="__label4" class="sapMLabelRequired">ID number</label><input id="__xmlview0--ipFin-inner" aria-labelledby="__label4" readonly value="S1234567D"></div>'
+                    '<div class="sapMInputBase"><input id="__input0-inner" readonly value="My Information"></div>'
+                    '<button type="button" onpointerup="declare()">SUBMIT</button><script>'
+                    "const show = html => document.body.insertAdjacentHTML('beforeend', html);"
+                    "const declare = () => show('<div class=sapMDialog><h2>Submission Declaration</h2><p>I declare that all the information given by me is true.</p><button onpointerup=agree()>I AGREE</button></div>');"
+                    "const agree = () => setTimeout(() => show('<div class=sapMDialog><h2>Success</h2><p>Job application submitted</p></div>'), 500);"
+                    f"setTimeout(() => {{ const e = document.getElementById('__xmlview0--ipName-inner'); if (!e.value) e.value = '{portal_name}' }}, 1500)</script>")
+        elif request.method == 'POST':
+            sent.append(request.post_data)
+            body = ('<script>location.replace("https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html")</script>' if 'otp=' in request.post_data else
+                    '<p>Enter the 6-digit One-Time Password (OTP) from your registered Google Authenticator device.</p><form method="post" action="/sso/login">'
+                    '<input type="password" id="password" name="otp" maxlength="6" placeholder="Enter the 2FA code"><button id="btn-user-login" disabled>LOGIN</button></form>')
+        else:
+            body = ('<form method="post" action="/sso/login" id="user-login-form"><input id="username" name="username" placeholder="Email">'
+                    '<input type="password" id="password" name="password"><button id="btn-user-login" type="submit" disabled>LOGIN</button></form>'
+                    "<script>for (const id of ['username', 'password']) document.getElementById(id).addEventListener('keyup', () =>"
+                    " document.getElementById('btn-user-login').disabled = !(username.value && password.value))</script>")
+        await route.fulfill(body=body, content_type='text/html')
+    await fresh_context.route('**/*', serve)
+    page = await fresh_context.new_page()
+    run = ApplicationRun(job_url=listing)
+    journey = ApplicationJourney(run, page)
+    await journey.install()
+    bridge = ExtensionBridge(page, run.id)
+    bridge.journey = journey
+    service = SimpleNamespace(store=store, hosts={}, journeys={run.id: journey})
+    service.describe = lambda r, p: AutomationService.describe(service, r, p)
+    problem, _ = await AutomationService.open_job(service, run, page)
+    assert problem == '' and (run.listing_url, run.job_url) == (listing, portal)
+    assert (run.company, run.role) == ('Department of Examples', 'Data Intern')  # Not the portal host's "Hrp".
+    vault.save_credential('https://www.hrp.gov.sg', 'ada@example.test', 'SavedFixture1!')
+    vault.logins.items['generic:www.hrp.gov.sg']['totp'] = '123456'
+    engine = ApplicationEngine(store)
+    engine.SECTION_POLLS = 2
+    await engine.start(run, profile_for('careersgov'), bridge)
+    assert sent[0] == 'username=ada%40example.test&password=SavedFixture1%21' and sent[1] == 'otp=123456'
+    # The portal's own name is never overwritten before it arrives: one that differs from your profile is a conflict to resolve.
+    assert 'ZGERCFA003' in page.url and await page.locator('#__xmlview0--ipName-inner').input_value() == portal_name
+    if portal_name != 'Ada Example':
+        assert run.status == 'needs_input' and run.interventions[0].kind == 'conflict'
+        return
+    # The read-only ID number is the portal's record, verified as shown though no answer names it.
+    assert run.status == 'ready_for_review' and {a.label: a.value for a in run.fields.values()} == {'Full name': 'Ada Example', 'ID number': 'S1234567D'}
+    run.approved_review = review_values(run)
+    await ApplicationEngine(store).start(run, profile_for('careersgov'), bridge)
+    assert run.submission_confirmed and run.pipeline == 'applied'

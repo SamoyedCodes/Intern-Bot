@@ -136,6 +136,11 @@ class AutomationService(QObject):
         finally:
             if run.status == "cancelled":
                 await self._close_session(run.id)
+            elif run.id in self.sessions:
+                try:
+                    await self.sessions[run.id][0].save_session()  # A sign-in made in this pass outlives a crash or a forced quit.
+                except Exception:
+                    pass  # The browser closed; its cookies were saved when it stopped.
             self.busy = False
             self.active_id = None
             self.finished.emit(run.model_copy(deep=True))
@@ -198,8 +203,14 @@ class AutomationService(QObject):
         # search, so the application is reached through the listing each time.
         if run.listing_url and ats_name(run.job_url) == "SAP SuccessFactors" and "career_job_req_id=" not in run.job_url:
             run.job_url = run.listing_url
-        self.hosts[run.id] = site_key(canonical_url(run.job_url))
         journey = getattr(self, 'journeys', {}).get(run.id)
+        # Careers@Gov's Apply opens the HR Portal in a popup after a dialog; the portal's address follows from the listing's.
+        hrp = re.match(r'https://jobs\.careers\.gov\.sg/jobs/hrp/(\d+)/([0-9a-f-]+)', run.job_url, re.I)
+        if hrp:
+            run.listing_url, run.job_url = run.job_url, f'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA004/index.html#/JobDescription/{hrp[1]}/{hrp[2]}'
+            if journey:
+                journey.scopes.add(application_scope(run.job_url))
+        self.hosts[run.id] = site_key(canonical_url(run.job_url))
         response = await page.goto(run.job_url, wait_until="domcontentloaded")
         # Only "not found" and "gone" are final: bot checks answer 403 or 503 and then let the page through.
         if response and response.status in {404, 410}:
@@ -268,7 +279,18 @@ class AutomationService(QObject):
         """Fill in a blank company or role from the posting itself, so the board names the job you pasted."""
         if run.company and run.role != "Internship":
             return
-        title = await page.evaluate("""() => (document.querySelector('[data-automation-id=jobPostingHeader], h1')?.innerText
+        title = ""
+        if urlsplit(page.url).hostname == "www.careers.hrp.gov.sg":
+            # Careers@Gov's UI5 job page draws its title seconds after loading (until then the tab reads "Find A Job"), with the agency
+            # on the line under it; the host would name every job "Hrp".
+            try:
+                heading = page.locator('[id$="--titleJD"]')
+                await heading.wait_for(timeout=15000)
+                title, agency = await heading.evaluate("e => [e.innerText.trim(), e.closest('.sapMVBox')?.querySelector('.sapMLabel')?.innerText.trim() || '']")
+                run.company = run.company or agency[:80]
+            except Exception:
+                pass  # Named from the page as for any site.
+        title = title or await page.evaluate("""() => (document.querySelector('[data-automation-id=jobPostingHeader], h1')?.innerText
             || document.querySelector('meta[property="og:title"]')?.content || document.title || '').trim()""")
         if not run.company:
             # ponytail: the hiring platform's tenant name (acme in acme.wd1.myworkdayjobs.com or boards.greenhouse.io/acme); edit it under Options if it reads oddly.

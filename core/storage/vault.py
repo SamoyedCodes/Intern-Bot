@@ -33,6 +33,9 @@ class CredentialVault:
     def credential(self, site: str) -> dict:
         return self.logins.credential(site)
 
+    def one_time_code(self, site) -> str:
+        return self.logins.one_time_code(site)
+
     def regenerate_password(self, site: str, password_recipe: str):
         self.logins.regenerate_password(site, password_recipe)
 

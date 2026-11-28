@@ -27,6 +27,16 @@
     }
     return {root,emails,passwords,buttons,ambiguous:roots.length>1};
   }
+  // autocomplete=one-time-code also switches off browser autofill on ordinary fields (Eightfold's Phone and City), so such a box is a
+  // code only when it is code-sized or says so.
+  const code=e=>e.matches('[name*=otp i]')||e.maxLength>0&&e.maxLength<=8||/\botp\b|one[- ]time|verification code|security code|passcode|authenticat/i.test(text(e));
+  function codeControls(){
+    const boxes=[...document.querySelectorAll('input[autocomplete=one-time-code],input[name*=otp i],input[id*=otp i],input[name=token]')].filter(e=>visible(e)&&!['hidden','checkbox','radio','submit','button'].includes(e.type)&&code(e));
+    if(boxes.length!==1)return {};
+    const root=boxes[0].form||document;
+    const buttons=[...root.querySelectorAll('button,input[type=submit]')].filter(e=>visible(e)&&(e.type==='submit'||/^(verify|submit|continue|confirm|next|log ?in|sign in)$/i.test(caption(e))));
+    return {box:boxes[0],button:buttons.length===1?buttons[0]:null};
+  }
   function inspect(){
     if(/^Loading https?:\/\//i.test(document.title))return {page:'loading',signed_in:false,form_error:false};
     const {root,emails,passwords,buttons,ambiguous}=controls();
@@ -38,11 +48,11 @@
     const captcha=!captchaSolved&&[...document.querySelectorAll('iframe[src*="recaptcha"],iframe[src*="hcaptcha"],iframe[src*="challenges.cloudflare.com"]')].some(e=>visible(e)&&!/[?&]size=invisible/.test(e.src));
     const fillable=[...document.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]),select,textarea,[role=combobox],[role=radio],[role=checkbox],button[aria-pressed]')].filter(visible).length;
     // A CAPTCHA beside the Submit of an application form with no password (InternSG) is not a sign-in step; the desktop asks for it before sending.
-    // autocomplete=one-time-code also switches off browser autofill on ordinary fields (Eightfold's Phone and City), so such a box is a
-    // code only when it is code-sized or says so.
-    const code=e=>e.matches('[name*=otp i]')||e.maxLength>0&&e.maxLength<=8||/\botp\b|one[- ]time|verification code|security code|passcode/i.test(text(e));
-    const challenge=captcha&&(passwords.length>0||fillable<3)||[...document.querySelectorAll('input[autocomplete=one-time-code],input[name*=otp i]')].some(e=>visible(e)&&code(e));
-    if(challenge)return {page:'challenge',signed_in:false,form_error:error};
+    if(captcha&&(passwords.length>0||fillable<3))return {page:'challenge',signed_in:false,form_error:error};
+    // An authenticator code step (Careers@Gov's Google Authenticator box after its password): the desktop types the code 1Password holds.
+    // Careers@Gov's code box is itself type=password (name=otp, six digits), the only one on its page.
+    const codeBox=codeControls().box;
+    if(codeBox)return {page:passwords.some(e=>e!==codeBox)?'challenge':'otp',signed_in:false,form_error:error};
     if(!passwords.length){
       if([...document.querySelectorAll('button,a')].filter(e=>visible(e)&&/^sign in with email$/i.test(caption(e))).length===1)return {page:'email_choice',signed_in:false,form_error:error};
       // A sign-in dialog without a password box is a sign-in you complete yourself: email first (Eightfold's on Qualcomm), or only
@@ -80,5 +90,5 @@
     if(links.length!==1)return false;
     links[0].click();return true;
   }
-  globalThis.internAccount={controls,inspect,open};
+  globalThis.internAccount={controls,codeControls,inspect,open};
 })();

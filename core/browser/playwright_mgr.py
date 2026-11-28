@@ -9,6 +9,29 @@ from typing import Optional
 from playwright.async_api import async_playwright, BrowserContext
 
 
+# Sites whose sign-in costs you a CAPTCHA and an authenticator code each time (Careers@Gov's hrp.gov.sg): their cookies are kept beside the
+# per-run profiles and given to every new one, so one sign-in serves later applications until the site ends the session.
+SHARED_SESSION_DOMAINS = ("hrp.gov.sg",)
+
+
+def shared(cookie):
+    domain = cookie["domain"].lstrip(".")
+    return any(domain == d or domain.endswith("." + d) for d in SHARED_SESSION_DOMAINS)
+
+
+def write_json(path, value):
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as file:
+            temporary = Path(file.name)
+            json.dump(value, file)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)
+    finally:
+        if temporary and temporary.exists():
+            temporary.unlink()
+
+
 class AsyncPlaywrightManager:
     def __init__(self, headless: bool = True, user_data_dir: str = "./data/browser/default", executable_path=None, browser="chromium", extension_path=None):
         if browser not in {"chromium", "chrome", "firefox"}:
@@ -52,9 +75,9 @@ class AsyncPlaywrightManager:
             self.context.set_default_timeout(5000)
             # Page loads get longer: a careers site's first load in a new profile can pass 5 s (KPMG's did), failing the run.
             self.context.set_default_navigation_timeout(30000)
-            saved = directory / "session-cookies.json"
-            if saved.exists():
-                await self.context.add_cookies(json.loads(saved.read_text()))
+            for saved in (directory / "session-cookies.json", self.shared_cookies):
+                if saved.exists():
+                    await self.context.add_cookies(json.loads(saved.read_text()))
             self._session_ready = True
             return self.context
         except BaseException:
@@ -85,13 +108,12 @@ class AsyncPlaywrightManager:
         if not self.context or not self._session_ready:
             return
         cookies = await self.context.cookies()
-        directory = Path(self.user_data_dir)
-        temporary = None
-        try:
-            with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as file:
-                temporary = Path(file.name)
-                json.dump(cookies, file)
-            os.replace(temporary, directory / "session-cookies.json")
-        finally:
-            if temporary and temporary.exists():
-                temporary.unlink()
+        write_json(Path(self.user_data_dir) / "session-cookies.json", cookies)
+        signed = [c for c in cookies if shared(c)]
+        if signed:
+            # ponytail: the last browser to save wins; two runs signed in to the same site at once would keep only one session.
+            write_json(self.shared_cookies, signed)
+
+    @property
+    def shared_cookies(self):
+        return Path(self.user_data_dir).parent / "shared-session-cookies.json"

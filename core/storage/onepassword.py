@@ -98,6 +98,12 @@ class OnePasswordLogins:
                 # Hand-made logins have no state field; they already work, so they read as verified.
                 "state": value(lambda f: f.get("label") == STATE) or "verified"}
 
+    def one_time_code(self, site) -> str:
+        """The login's current authenticator code, read when the form asks for it (it changes every 30 s); '' when it holds none."""
+        item_id = self._find(site)
+        fields = json.loads(self.op("item", "get", item_id, "--vault", VAULT, "--format", "json")).get("fields") or [] if item_id else []
+        return next((f.get("totp") or "" for f in fields if f.get("type") == "OTP"), "")
+
     def save_credential(self, site: str, username: str, password: str | None = None, state: str = "verified", *, password_recipe="24,letters,digits,symbols"):
         """Create the login; with no password, 1Password generates one. Passwords go on stdin, never argv."""
         account = site if isinstance(site, AccountContext) else account_context(site)

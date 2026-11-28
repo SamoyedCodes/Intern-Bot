@@ -58,7 +58,7 @@ class ExtensionBridge:
 
     async def command(self, command, payload=None, binding=None):
         self.sync_page()
-        if self.journey and command in {'open_application', 'open_sign_in', 'open_create_account', 'authenticate'}:
+        if self.journey and command in {'open_application', 'open_sign_in', 'open_create_account', 'authenticate', 'enter_code'}:
             self.journey.expect()
         if self.journey and (command in {'start', 'authenticate', 'validate_authentication'} or command == 'authorize' and any(p.get('value') is not None for p in (payload or {}).get('policies', {}).values())):
             self.journey.data_entered = True

@@ -51,6 +51,24 @@ async def test_session_cookies_are_restored_and_invalid_state_is_preserved(tmp_p
         await manager.stop()
 
 
+async def test_a_careers_gov_sign_in_is_shared_with_the_next_runs_browser(tmp_path):
+    # Its sign-in costs a CAPTCHA and an authenticator code; other employers' cookies stay with their run.
+    first = AsyncPlaywrightManager(user_data_dir=str(tmp_path / 'run-a'))
+    second = AsyncPlaywrightManager(user_data_dir=str(tmp_path / 'run-b'))
+    try:
+        context = await first.start()
+        await context.add_cookies([{'name': 'TGC', 'value': 'fixture-ticket', 'domain': '.www.hrp.gov.sg', 'path': '/', 'secure': True},
+                                   {'name': 'fixture_session', 'value': 'workday-only', 'url': URL}])
+        await first.stop()
+        assert (tmp_path / 'shared-session-cookies.json').stat().st_mode & 0o777 == 0o600
+        context = await second.start()
+        assert [c['value'] for c in await context.cookies('https://www.hrp.gov.sg/sso/login')] == ['fixture-ticket']
+        assert await context.cookies(URL) == []
+    finally:
+        await second.stop()
+        await first.stop()
+
+
 LISTING = 'https://careers.acme.test/jobs/42'
 APPLY = 'https://boards.greenhouse.io/acme/jobs/1'
 

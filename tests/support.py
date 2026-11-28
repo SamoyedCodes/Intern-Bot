@@ -46,6 +46,10 @@ class MemoryLogins:
         generated = 'Aa1!' + 'x' * (int(password_recipe.split(',')[0]) - 4)
         self.items[account.key] = {'username': username, 'password': password or generated, 'state': state}
 
+    def one_time_code(self, site):
+        account = site if isinstance(site, AccountContext) else account_context(site)
+        return self.items.get(account.key, {}).get('totp', '')
+
     def regenerate_password(self, site, password_recipe):
         account = site if isinstance(site, AccountContext) else account_context(site)
         self.items[account.key]['password'] = 'Bb2!' + 'y' * (int(password_recipe.split(',')[0]) - 4)

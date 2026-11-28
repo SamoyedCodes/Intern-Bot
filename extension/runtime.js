@@ -733,7 +733,7 @@
         }
         for(let attempt=0;attempt<50&&live();attempt++){
           // 'ready': the form rendered after this section was scanned, so the engine scans it again.
-          if(site?.open){const links=[...document.querySelectorAll(site.open)].filter(visible);if(links.length===1){links[0].click();return 'native';}if(document.querySelector('form'))return 'ready';}
+          if(site?.open){const links=[...document.querySelectorAll(site.open)].filter(visible);if(links.length===1){site.press?site.press(links[0]):links[0].click();return 'native';}if(document.querySelector('form'))return 'ready';}
           else for(const id of ['applyManually','continueButton','adventureButton'])if(this.openLink(id))return id;
           await new Promise(resolve=>native.setTimeout(resolve,100));
         }
@@ -763,7 +763,8 @@
           if(!matches(element,p)||element.validity&&!element.validity.valid)throw Error('Unverified authentication answer');
         }
         const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;
-        for(const [element,value]of [...emails.map(e=>[e,credential.username]),...passwords.map(e=>[e,credential.password])]){setter.call(element,value);element.dispatchEvent(new Event('input',{bubbles:true}));element.dispatchEvent(new Event('change',{bubbles:true}));if(element.validity&&!element.validity.valid)throw Error('Credential does not meet this form’s rules');}
+        // keyup too: Careers@Gov's hrp.gov.sg enables LOGIN only from its boxes' keyup handlers.
+        for(const [element,value]of [...emails.map(e=>[e,credential.username]),...passwords.map(e=>[e,credential.password])]){setter.call(element,value);element.dispatchEvent(new Event('input',{bubbles:true}));element.dispatchEvent(new Event('change',{bubbles:true}));element.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));if(element.validity&&!element.validity.valid)throw Error('Credential does not meet this form’s rules');}
         if(!submit)return;
         // SAP SuccessFactors keeps its required terms in a dialog, not a checkbox (seen on Halliburton): accept it as a required terms box is ticked.
         const terms=document.getElementById('dataPrivacyId'),accepted=document.getElementById('fbclc_dpcsId');
@@ -799,6 +800,20 @@
         }
         throw Error('Authentication button did not become ready');
       },
+      // The authenticator code 1Password holds, typed into the one code box of an 'otp' page and sent with its one button.
+      async enterCode(code){
+        if(config.adapter!=='account'||!live()||internAccount.inspect().page!=='otp'||!/^\d{6,8}$/.test(code))throw Error('Code entry not authorized');
+        const {box,button}=internAccount.codeControls();
+        if(!button)throw Error('Ambiguous code form');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(box,code);
+        box.dispatchEvent(new Event('input',{bubbles:true}));box.dispatchEvent(new Event('change',{bubbles:true}));box.dispatchEvent(new KeyboardEvent('keyup',{bubbles:true}));
+        for(let t=0;t<40&&button.disabled;t++)await new Promise(resolve=>native.setTimeout(resolve,50));  // Enabled by the box's keyup handler.
+        if(!live()||box.value!==code)throw Error('Code entry stopped');
+        // hrp.gov.sg's LOGIN often stays disabled with a full code in its box (you had to retype it several times): the button only
+        // gates the site's own submit, which runs as if it had enabled itself.
+        button.disabled=false;
+        stop();button.click();
+      },
       async action(id, expectedFields, expectedSummary){
         const a=actions.get(id);
         if(!live()||!a||!a.element.isConnected||!visible(a.element)||a.element.disabled||!Array.isArray(expectedFields))throw Error('Expired action');
@@ -808,7 +823,7 @@
         const snapshot=this.snapshot();
         if(!live()||snapshot.errors||snapshot.problems.length||JSON.stringify(snapshot.summary)!==JSON.stringify(expectedSummary))throw Error('Review changed after verification');
         if(a.method==='click'&&classify(a.element)!==a.kind)throw Error('Action changed after verification');
-        const e=a.element,method=a.method;stop();e[method]();
+        const e=a.element,method=a.method;stop();if(method==='click'&&site?.press)site.press(e);else e[method]();  // UI5 (Careers@Gov) presses on a pointer sequence.
       },
     };
   }
@@ -854,6 +869,7 @@
       else if(message.command==='mark')result.marked=active.mark(message.payload.selector);
       else if(message.command==='authenticate')await active.authenticate(message.payload.credential);
       else if(message.command==='validate_authentication')await active.authenticate(message.payload.credential,false);
+      else if(message.command==='enter_code')await active.enterCode(message.payload.code);
       respond({...result,token:message.token,document:message.document});
     // The reason is this extension's own fixed wording, or just the name of an unexpected error (its message could quote the page).
     }catch(e){respond({error:`Local adapter command failed (${e?.constructor===Error?e.message:e?.name}). Reopen or inspect the application.`,token:message.token,document:message.document});}})();

@@ -198,3 +198,12 @@ def test_a_missing_op_binary_fails_closed(monkeypatch):
     monkeypatch.setattr(onepassword.shutil, 'which', lambda *a, **k: None)
     with pytest.raises(RuntimeError, match='brew install 1password-cli'):
         OnePasswordLogins(lambda: TOKEN).credential(SITE)
+
+
+def test_the_authenticator_code_is_read_fresh_from_the_logins_one_time_password_field():
+    item = hand_made('h', 'https://www.hrp.gov.sg', 'me@example.test', 'secret')
+    fake = FakeOp([item])
+    assert logins(fake).one_time_code('https://www.hrp.gov.sg/sso/login') == ''  # No OTP field: you enter the code yourself.
+    item['fields'].append({'id': 'TOTP_x', 'type': 'OTP', 'label': 'one-time password', 'value': 'otpauth://totp/x?secret=ABC', 'totp': '123456'})
+    assert logins(fake).one_time_code('https://www.hrp.gov.sg/sso/login') == '123456'
+    assert not any('--reveal' in args for args, _, _ in fake.calls)  # op gives the current code without revealing the secret.

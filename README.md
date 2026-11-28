@@ -114,14 +114,14 @@ The service token grants access without a 1Password app prompt. Revoke it if exp
 
 ## Supported sites
 
-The checked-in registries contain **28 extracted SpeedyApply 2.28.0 adapters**, including Phenom, plus local entries for Monee, InternSG, FormSG, ByteDance, and modern Eightfold forms. A local SAP SuccessFactors adapter replaces the extracted one.
+The checked-in registries contain **28 extracted SpeedyApply 2.28.0 adapters**, including Phenom, plus local entries for Monee, InternSG, FormSG, ByteDance, Careers@Gov, and modern Eightfold forms. A local SAP SuccessFactors adapter replaces the extracted one.
 
 | Coverage | Platforms and sites |
 | --- | --- |
 | Hiring platforms | ADP, Ashby, BambooHR, Breezy, Comeet, Dayforce, Dover, Eightfold, Freshteam, Greenhouse, Gusto, iCIMS, JazzHR, Jobvite, Lever, Paylocity, Phenom, Pinpoint, Polymer, Rippling, SAP SuccessFactors, SmartRecruiters, UltiPro, Workable, Workday |
-| Dedicated sites and job boards | ByteDance, FormSG, InternSG, Monee, SEEK, Tesla, TikTok |
+| Dedicated sites and job boards | ByteDance, Careers@Gov, FormSG, InternSG, Monee, SEEK, Tesla, TikTok |
 
-Detection depends on the supported application route or page markers, not just the employer's name. Phenom uses DOM detection; Eightfold also checks its application container or page data. Local adapters cover FormSG's `form.gov.sg` forms and Eightfold careers sites on an employer's own domain, such as `careers.micron.com`. A local adapter also covers ByteDance's form on `jobs.bytedance.com`, which `joinbytedance.com` listings link to; it signs in with the login saved in 1Password once you approve the sign-in agreement. ByteDance shows a slider puzzle after Submit that you drag yourself in Chromium. The [bundled registry](extension/generated/registry.json) and [local registry](extension/adapters/registry.json) define the exact matches.
+Detection depends on the supported application route or page markers, not just the employer's name. Phenom uses DOM detection; Eightfold also checks its application container or page data. Local adapters cover FormSG's `form.gov.sg` forms and Eightfold careers sites on an employer's own domain, such as `careers.micron.com`. A local adapter also covers ByteDance's form on `jobs.bytedance.com`, which `joinbytedance.com` listings link to; it signs in with the login saved in 1Password once you approve the sign-in agreement. ByteDance shows a slider puzzle after Submit that you drag yourself in Chromium. Careers@Gov listings on `jobs.careers.gov.sg` open the HR Portal application on `careers.hrp.gov.sg`; its hrp.gov.sg sign-in asks you to tick a CAPTCHA, then Intern-Bot enters the password and the authenticator code from the login's one-time password in 1Password. That session is kept for later Careers@Gov applications, so the CAPTCHA comes back only when the site ends it. The [bundled registry](extension/generated/registry.json) and [local registry](extension/adapters/registry.json) define the exact matches.
 
 **Coverage is not a guarantee for every employer form.** The [acceptance record](docs/speedyapply-acceptance.md) documents offline fixtures and their limits. Employer customizations, unfamiliar widgets, uncertain uploads, and unrecognized reviews or receipts can require manual intervention. Live employer acceptance remains outside that recorded test coverage.
 
