@@ -602,7 +602,7 @@
       authorize(policiesBySelector) {
         if(!live())return;
         for(const [selector,p]of Object.entries(policiesBySelector)) {const e=handles.get(selector);if(e){policies.set(e,p);authorized.set(keys.get(e),e);}}
-        for(const [e,proposal]of proposals){if(!e.isConnected){proposals.delete(e);continue;}if(!policies.has(e)||site?.hold?.(e,policyOf))continue;proposals.delete(e);if(proposal.key==='option'){picker=e;action(proposal.value);continue;}assign(e,proposal.key,proposal.value);if(!denied.has(e)&&e.type!=='file'){e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));leave(e);}}
+        for(const [e,proposal]of proposals){if(!e.isConnected){proposals.delete(e);continue;}if(!policies.has(e)||site?.hold?.(e,policyOf))continue;proposals.delete(e);if(proposal.key==='upload'){void upload(null,e);continue;}if(proposal.key==='option'){picker=e;action(proposal.value);continue;}assign(e,proposal.key,proposal.value);if(!denied.has(e)&&e.type!=='file'){e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));leave(e);}}
         for(const [selector,p]of Object.entries(policiesBySelector)){
           const e=handles.get(selector);
           // A pressed-state choice button (Ashby yes/no): press the one whose text is the approved answer.
@@ -612,7 +612,8 @@
           if(e && !site?.custom?.(e) && !e.matches('button[aria-haspopup=listbox]') && (p.ref?.startsWith('answer:') || p.ref==='profile:cover_letter' || p.ref==='profile:cover_letter_path' || /^profile:(?:education\.\d+\.)?transcript_path$/.test(p.ref) ||
             config.adapter==='workday' && !authControls().passwords.length && p.ref?.startsWith('profile:') && e.matches('input:not([type=file]),textarea,select') && !prompt(e) ||
             (site?.fill==='direct'||config.direct) && p.ref?.startsWith('profile:') && e.matches('input,textarea,select') && !prompt(e))){
-            if(e.type==='file')void upload(null,e);
+            // A held upload waits like a held value (Monee rewrites its education rows from the résumé, dropping a transcript sent before).
+            if(e.type==='file'){if(site?.hold?.(e,policyOf))proposals.set(e,{key:'upload'});else void upload(null,e);}
             else if(site?.hold?.(e,policyOf))proposals.set(e,{key:'value',value:p.value});
             else if(!matches(e,p)){assign(e,'value',p.value);if(!denied.has(e)){e.dispatchEvent(new Event('input',{bubbles:true}));e.dispatchEvent(new Event('change',{bubbles:true}));leave(e);}}
           }
@@ -630,7 +631,7 @@
         const ctx={addEventListener:(target,...args)=>R.call(target,'addEventListener',args),onInvalidated:fn=>abort.signal.addEventListener('abort',fn,{once:true})};
         Promise.resolve(adapter.script({getProfile:async()=>config.profile,setMessage:message=>{if(live())status=message||status;},autofillSettings:{autoClickNextPage:true,autoSubmit:true,saveApplications:false,saveResponses:false},accountSettings:{accountEmail:"",accountPassword:""},ctx})).catch(fail);
       },
-      snapshot(){if(config.direct&&!site&&live()&&![...actions.values()].some(a=>a.element.isConnected))propose();return {summary:reviewSummary(),errors:(/\bVPS\|[0-9a-f-]{36}\b/i.test(document.body.innerText)||/something went wrong[\s\S]*please refresh the page and then try again/i.test(document.body.innerText)?1:0)+[...document.querySelectorAll('[role=alert],.field-error-msg,.form-error,[data-automation-id=inputError],[data-automation-id=inputAlert]')].filter(isError).length,status,live:live(),settled:performance.now()-lastChange>350&&timers.size<=1&&!site?.busy?.(policyOf),busy:!!site?.busy?.(policyOf),rebuilt:[...handles.values()].some(e=>!policies.has(e)&&authorized.get(keys.get(e))?.isConnected===false),proposals:proposals.size,expired,events,problems:[...problems.values()],actions:[...actions].filter(([,a])=>a.element.isConnected&&visible(a.element)&&!a.element.disabled).map(([id,a])=>({id,kind:a.kind})),url};},
+      snapshot(){if(config.direct&&!site&&live()&&![...actions.values()].some(a=>a.element.isConnected))propose();return {summary:reviewSummary(),errors:(/\bVPS\|[0-9a-f-]{36}\b/i.test(document.body.innerText)||/something went wrong[\s\S]*please refresh the page and then try again/i.test(document.body.innerText)?1:0)+[...document.querySelectorAll('[role=alert],.field-error-msg,.form-error,[data-automation-id=inputError],[data-automation-id=inputAlert]')].filter(isError).length,status,live:live(),settled:performance.now()-lastChange>350&&timers.size<=1&&!site?.busy?.(policyOf)&&![...proposals.values()].some(p=>p.key==='upload'),busy:!!site?.busy?.(policyOf),rebuilt:[...handles.values()].some(e=>!policies.has(e)&&authorized.get(keys.get(e))?.isConnected===false),proposals:proposals.size,expired,events,problems:[...problems.values()],actions:[...actions].filter(([,a])=>a.element.isConnected&&visible(a.element)&&!a.element.disabled).map(([id,a])=>({id,kind:a.kind})),url};},
       // The desktop retypes this control with real keystrokes when the site never registered its filled value; the mark lets it find the control.
       mark(selector){
         const e=handles.get(selector);

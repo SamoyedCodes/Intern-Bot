@@ -207,7 +207,8 @@ const rows = {wanted: null, clickedAt: {}, parsed: {}};  // parsed: how many car
         if (done) done.setAttribute('data-intern-receipt', text(done.querySelector('p')));
       }
     },
-    hold: (e, policyOf) => e.type !== 'file' && !released(policyOf),
+    // Only the résumé goes up first: Monee rewrites the education rows from it, dropping a transcript attached before (seen live).
+    hold: (e, policyOf) => e !== resumeItem()?.querySelector('input[type=file]') && !released(policyOf),
     busy: policyOf => !!document.querySelector('.upload-progress-container') || !released(policyOf),
     custom: e => !!e?.matches?.('.ant-select-input, .month-year-picker-input, .ant-picker-range input'),
     choose: (e, p) => e.matches('.month-year-picker-input') ? pickMonth(e, p) : e.matches('.ant-picker-range input') ? pickDate(e, p) : pickOptions(e, p),

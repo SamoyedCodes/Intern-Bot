@@ -965,6 +965,21 @@ async def test_a_receipt_only_upload_reads_back_as_the_file_it_proves(context, s
     assert field['value'] == 'resume.pdf' and field['file_digest'] == hashlib.sha256(resume.read_bytes()).hexdigest()
 
 
+async def test_monee_sends_a_transcript_only_after_it_has_parsed_the_resume(context, store, tmp_path):
+    # Monee rewrites its education rows from the résumé it parses, dropping a transcript attached before (seen live).
+    resume, transcript = tmp_path / 'resume.pdf', tmp_path / 'transcript.pdf'
+    resume.write_bytes(b'fixture resume')
+    transcript.write_bytes(b'fixture transcript')
+    upload = lambda name, then='': f'''<div class="ant-form-item"><label for={name}>{name.title()}</label><div class="ant-upload-wrapper">
+    <input id={name} type=file onchange="order.push('{name}');{then}this.files=new DataTransfer().files"></div></div>'''
+    parsed = "setTimeout(()=>this.insertAdjacentHTML('afterend',`<div class='resume-parsed-container'><p>resume.pdf</p></div>`),300);"
+    page = await open_fixture(context, 'monee', '<script>window.order=[]</script><form>' + upload('resume', parsed) + upload('transcript') + '</form>')
+    bridge, engine, run, profile, _ = await prepare(page, store, 'monee', ApplicantProfile(resume_path=str(resume), transcript_path=str(transcript)))
+    assert await page.evaluate('order') == ['resume']
+    assert await engine.wait_for_section(run, profile)
+    assert await page.evaluate('order') == ['resume', 'transcript']
+
+
 @pytest.mark.parametrize('reprepare', [False, True])
 async def test_workday_cleared_file_input_keeps_digest_only_for_the_original_receipt(context, store, tmp_path, reprepare):
     import hashlib
