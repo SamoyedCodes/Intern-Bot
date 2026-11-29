@@ -139,6 +139,7 @@ You review the saved recipe before use. Recipes contain no personal values and c
 - Each run allows up to six discovery requests and 40 candidate postings. Results include source evidence; unknown terms remain **Not stated**.
 - **Latest scan** shows verified open opportunities, with first sightings marked **New**. **All saved** keeps the history. **Prepare application** transfers the posting and its matched profile snapshot to Applications.
 - Private portals and sign-in-only pages are unavailable. Public pages that need JavaScript may open in a separate Chromium window.
+- MyCareersFuture, Careers@Gov, Oracle Recruiting Cloud boards and Monee are read from their public job feeds, so they open no window. A `careers.monee.com/jobs` link keeps its location, level and department filters.
 
 Configure **Local or OpenAI-compatible**, **Claude**, **OpenAI**, **Gemini**, or **DeepSeek** under **Settings**. Each provider keeps its own model and key. For local servers, the app accepts loopback HTTP endpoints such as `http://localhost:1234/v1`; remote endpoints require HTTPS.
 

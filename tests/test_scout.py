@@ -591,6 +591,31 @@ def test_oracle_board_lists_postings_and_verifies_each_from_its_detail_feed(monk
     assert PublicReader().read(board + '/requisitions/preview/210784366')[0] == 'rendered'
 
 
+def test_monee_board_reads_its_public_ats_feed_with_named_locations(monkeypatch):
+    monkeypatch.setattr('core.scout_sources.public_url', lambda url: url)
+    monkeypatch.setattr(PublicReader, 'render', lambda self, url: ('rendered', url, []))
+    api = 'https://ats.workatsea.com/ats/api/v1/user/'
+    job = {'job_id': 'J02099303', 'job_name': 'BI Intern (Jan to May 2027)', 'city_id': 25, 'employment_id': 4, 'department_id': 3,
+           'job_description': '<ul><li>Build dashboards</li></ul>', 'requirements': '<p>SQL &amp; Python</p>', 'application_form_id': 17}
+    meta = {'flat_locations': [{'city_id': 25, 'city_name': 'Singapore', 'region_name': 'Singapore'}],
+            'employment_level_list': [{'employment_level_id': 4, 'default_text': 'Internship'}],
+            'dept_list': [{'dept_id': 3, 'dept_name': 'Business Intelligence and Data Analytics'}]}
+    pages = {api + 'job/list/?external_entity_id=2&post_type=4&limit=200&employment_ids=4&city_ids=25&city_ids=7': json.dumps({'data': {'job_list': [job]}}),
+             api + 'job/?job_id=J02099392&search_channel=2': json.dumps({'data': {**job, 'job_id': 'J02099392', 'job_name': 'Credit Risk Intern'}}),
+             api + 'meta/slice/?flags=264208&search_channel=2': json.dumps({'data': meta})}
+    monkeypatch.setattr('core.scout_sources.public_get', lambda url, limit=0: pages[url])
+
+    reader = PublicReader()
+    links = reader.read('https://careers.monee.com/jobs?location=25,7&level=4', listing=True)[2]
+    assert links == ['https://careers.monee.com/job-detail?id=J02099303&source_from=1']  # the Monee adapter's URL
+    _, text, _ = reader.read(links[0])  # verified from the listing's record
+    assert all(fact in text for fact in ('BI Intern', 'Singapore, Singapore', 'Internship', 'Business Intelligence', 'Build dashboards', 'SQL & Python'))
+    assert '<li>' not in text and 'application_form_id' not in text
+    assert 'Credit Risk Intern' in PublicReader().read('https://careers.monee.com/job-detail?id=J02099392&source_from=1')[1]
+    pages.clear()  # feed down: fall back to the page
+    assert PublicReader().read('https://careers.monee.com/job-detail?id=J02099392')[0] == 'rendered'
+
+
 def test_scout_reads_in_one_isolated_visible_browser_and_cleans_up(scout_browser):
     playwright, browser, context, page, _ = scout_browser
     reader = PublicReader()

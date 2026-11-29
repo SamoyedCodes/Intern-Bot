@@ -208,6 +208,9 @@ class ApplicantProfile(BaseModel):
     nationality: str = ""
     hispanic_or_latino: bool | None = None
     employment_age: int | None = None
+    # When you can work, as YYYY-MM-DD: internship forms ask for an availability period.
+    availability_start: str = ""
+    availability_end: str = ""
     language_proficiency: list[Language] = Field(default_factory=list)
     first_name: str = ""
     last_name: str = ""

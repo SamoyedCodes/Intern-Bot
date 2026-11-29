@@ -5,6 +5,8 @@
 (() => {
 // Per page, across the runtime's restarts: Monee rewrites the form from the uploaded resume, so fills wait for that.
 const parse = {before: null, resumeInput: null, approved: false, doneAt: 0, marked: false};
+// The profile's education and job counts; rows the parser didn't make are added after it has finished, once per count.
+const rows = {wanted: null, clickedAt: {}};
 (globalThis.internAdapters ||= []).push(R => {
   const text = e => (e?.innerText || e?.textContent || '').trim();
   const norm = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -44,6 +46,25 @@ const parse = {before: null, resumeInput: null, approved: false, doneAt: 0, mark
     return until(() => pickerMonth(e) === p.value);
   }
 
+  // Availability range picker: shows "11-01-2027", read as YYYY-MM-DD; its calendar cells carry ISO titles, so a date is clicked.
+  const isoDate = v => (m => m ? `${m[3]}-${m[2]}-${m[1]}` : '')(String(v).match(/^(\d{2})-(\d{2})-(\d{4})$/));
+  const calendar = () => [...document.querySelectorAll('.ant-picker-dropdown')].find(d => d.getClientRects().length && !d.classList.contains('ant-picker-dropdown-hidden'));
+  async function pickDate(e, p) {
+    const want = String(p.value).match(/^\d{4}-\d{2}-\d{2}$/)?.[0], have = isoDate(e.value);
+    if (!want || have === want || have && !p.replace) return false;
+    e.dispatchEvent(new MouseEvent('mousedown', {bubbles: true})); e.click(); e.focus();
+    if (!await until(calendar)) return false;
+    const cell = () => calendar()?.querySelector(`td.ant-picker-cell-in-view[title="${want}"]:not(.ant-picker-cell-disabled)`);
+    for (let i = 0; i < 60 && !cell(); i++) {  // ponytail: five years of months either way; the year panel if a form ever asks further out.
+      const first = calendar().querySelector('td.ant-picker-cell-in-view[title]')?.title || '';
+      calendar().querySelector(first > want ? '.ant-picker-header-prev-btn' : '.ant-picker-header-next-btn')?.click();
+      if (!await until(() => calendar()?.querySelector('td.ant-picker-cell-in-view[title]')?.title !== first, 500)) break;
+    }
+    if (!cell()) return false;
+    cell().click();
+    return until(() => isoDate(e.value) === want);
+  }
+
   // Select (single or tags): the search input is the scanned control; its choices render in a virtual list.
   const values = e => e.closest('.ant-select-multiple')
     ? [...e.closest('.ant-select').querySelectorAll('.ant-select-content-item:not(.ant-select-content-item-rest) .ant-select-selection-item')].map(s => s.title)
@@ -76,7 +97,7 @@ const parse = {before: null, resumeInput: null, approved: false, doneAt: 0, mark
     }
   }
   async function findChoice(e, value) {
-    const exact = list => list.find(o => norm(shown(o.title)) === norm(value));
+    const exact = list => R.optionsFor(list, value, o => shown(o.title))[0];
     if (searchable(e)) {
       typeText(e, search(value));
       await pause(150);  // Lets the list re-render for this search before it is read.
@@ -151,6 +172,10 @@ const parse = {before: null, resumeInput: null, approved: false, doneAt: 0, mark
       const mark = (e, name, value) => { if (e && value != null) e.setAttribute('data-intern-' + name, value); };
       parse.before ??= new Map(controls().map(e => [e, current(e)]));
       parse.resumeInput = resumeItem()?.querySelector('input[type=file]') || parse.resumeInput;
+      for (const group of parse.marked && rows.wanted ? ['education', 'experience'] : []) {
+        const count = document.querySelectorAll(`.${group}-entry-card`).length, add = document.querySelector(`.add-${group}-button:not([disabled])`);
+        if (count < rows.wanted[group] && add && rows.clickedAt[group] !== count) { rows.clickedAt[group] = count; add.click(); }
+      }
       for (const card of document.querySelectorAll('.education-entry-card, .experience-entry-card')) {
         card.setAttribute('data-intern-row', '');
         card.parentElement.setAttribute('data-intern-group', card.matches('.education-entry-card') ? 'education' : 'experience');
@@ -166,6 +191,7 @@ const parse = {before: null, resumeInput: null, approved: false, doneAt: 0, mark
       }
       const [start, end] = document.querySelectorAll('.ant-picker-range input');
       mark(start, 'label', 'Availability start date'); mark(end, 'label', 'Availability end date');
+      for (const e of [start, end]) mark(e, 'value', e && isoDate(e.value));
       // An upload counts once Monee shows its file panel; the runtime binds the file digest to that receipt.
       for (const wrapper of document.querySelectorAll('.ant-upload-wrapper')) {
         wrapper.setAttribute('data-intern-upload', '');
@@ -175,10 +201,12 @@ const parse = {before: null, resumeInput: null, approved: false, doneAt: 0, mark
     },
     hold: (e, policyOf) => e.type !== 'file' && !released(policyOf),
     busy: policyOf => !!document.querySelector('.upload-progress-container') || !released(policyOf),
-    custom: e => !!e?.matches?.('.ant-select-input, .month-year-picker-input'),
-    choose: (e, p) => e.matches('.month-year-picker-input') ? pickMonth(e, p) : pickOptions(e, p),
+    custom: e => !!e?.matches?.('.ant-select-input, .month-year-picker-input, .ant-picker-range input'),
+    choose: (e, p) => e.matches('.month-year-picker-input') ? pickMonth(e, p) : e.matches('.ant-picker-range input') ? pickDate(e, p) : pickOptions(e, p),
     options: (e, query) => e.matches('.ant-select-input') ? listChoices(e, query) : [],
-    async script({setMessage}) {
+    async script({setMessage, getProfile}) {
+      const profile = await getProfile();
+      rows.wanted = {education: (profile.educationData || []).length, experience: (profile.jobData || []).length};
       // Proposes Submit: the runtime records it, and only the desktop clicks it after verifying every field.
       const submit = document.querySelector('form input[type=submit]');
       if (submit) R.call(submit, 'click', []);

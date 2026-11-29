@@ -219,6 +219,7 @@
     }
     const R = {
       environment, stop, live,
+      optionsFor,  // A native adapter picks an option by the same rules as the runtime ("Singapore Polytechnic" picks "Singapore Polytechnic (SP)").
       // Vendor waits have no deadline. Workday's search popup stays open with its results, so without one the rest of the section (the resume upload) never runs.
       waitFor(predicate, root, options, timeout=5000) {
         return new Promise(resolve=>{if(!live())return;if(predicate()){resolve(true);return;}const observer=new environment.MutationObserver(()=>{if(predicate()){observer.disconnect();resolve(true);}});observer.observe(root,options);

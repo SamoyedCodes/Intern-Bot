@@ -43,6 +43,7 @@ CCS (formerly CCCS) | https://www.ccs.gov.sg/about-ccs/careers/opportunities/
 IBF | https://www.ibf.org.sg/youngtalent/ytp-aif
 SGX | https://careers.sgx.com/search/?q=intern
 JPMorgan Chase | https://jpmc.fa.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1001/requisitions?keyword=internship&locationId=300000000289639
+Monee | https://careers.monee.com/jobs?location=25&level=4
 Careers@Gov | https://jobs.careers.gov.sg/?e=0+-+1+year
 MyCareersFuture | https://www.mycareersfuture.gov.sg/search?search=intern&sortBy=new_posting_date&page=0
 NUS | https://nus.edu.sg/cfg/students/jobs-internships
@@ -243,6 +244,36 @@ def oracle_job(match):
     return [(match.string, record)]
 
 
+def monee_records(jobs):
+    """Monee jobs name their city, level and department by id; its public metadata feed names them."""
+    meta = json.loads(public_get(f"{MONEE_API}/meta/slice/?flags=264208&search_channel=2"))["data"]  # cities + levels + departments
+    cities = {c["city_id"]: f"{c['city_name']}, {c['region_name']}" for c in meta.get("flat_locations") or []}
+    levels = {lv["employment_level_id"]: lv["default_text"] for lv in meta.get("employment_level_list") or []}
+    departments = {d["dept_id"]: d["dept_name"] for d in meta.get("dept_list") or []}
+    return [(f"https://careers.monee.com/job-detail?id={job['job_id']}&source_from=1", {
+        "title": job["job_name"], "company": "Monee", "location": cities.get(job.get("city_id"), ""),
+        "level": levels.get(job.get("employment_id"), ""), "department": departments.get(job.get("department_id"), ""),
+        "description": "\n".join(html_text(job[k]) for k in ("sub_team_description", "job_description", "requirements") if job.get(k)),
+    }) for job in jobs]
+
+
+def monee_listing(match):
+    """careers.monee.com/jobs renders from a public ATS feed; its location, level and department filters are comma-separated ids."""
+    query = dict(parse_qsl(urlsplit(match.string).query))
+    # ponytail: first 200 postings (the whole unfiltered board was 499 in 2026-11); page with offset if a filter ever outgrows it.
+    params = [("external_entity_id", 2), ("post_type", 4), ("limit", 200)]
+    if query.get("search_content"):
+        params.append(("search_content", query["search_content"]))
+    params += [(name, v) for key, name in (("department", "department_ids"), ("level", "employment_ids"), ("location", "city_ids"))
+               for v in query.get(key, "").split(",") if v]
+    return monee_records(json.loads(public_get(f"{MONEE_API}/job/list/?{urlencode(params)}"))["data"]["job_list"])
+
+
+def monee_job(match):
+    return monee_records([json.loads(public_get(f"{MONEE_API}/job/?{urlencode({'job_id': match['id'], 'search_channel': 2})}"))["data"]])
+
+
+MONEE_API = "https://ats.workatsea.com/ats/api/v1/user"
 ORACLE_BOARD = r"(?P<board>https://(?P<host>[\w-]+\.fa(?:\.[\w-]+)*\.oraclecloud\.com)/hcmUI/CandidateExperience/[\w-]+/sites/(?P<site>[\w-]+))"
 
 # Public data feeds, read instead of rendering a board's pages. Each reader gets a match on the canonical URL and
@@ -255,6 +286,8 @@ FEEDS = [
     (re.compile(r"https://jobs\.careers\.gov\.sg/(?:\?|$)"), careers_gov_listing),
     (re.compile(ORACLE_BOARD + r"/requisitions/?(?:\?|$)"), oracle_listing),
     (re.compile(ORACLE_BOARD + r"/(?:job|requisitions/preview)/(?P<id>\d+)/?(?:\?|$)"), oracle_job),
+    (re.compile(r"https://careers\.monee\.com/jobs/?(?:\?|$)"), monee_listing),
+    (re.compile(r"https://careers\.monee\.com/job-detail\?(?:[^#]*&)?id=(?P<id>J\d+)(?:&|$)"), monee_job),
 ]
 
 

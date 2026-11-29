@@ -281,3 +281,15 @@ def test_tencents_country_region_territory_labels_resolve(run):
     profile = PROFILE.model_copy(update=dict(phone_country_code='+65', phone_number='55512345', country='Singapore'))
     assert resolve(FormField('c', 'Country/Region/Territory Phone Code', '', 'combobox'), profile, run, []).value == 'Singapore (+65)'
     assert resolve(FormField('c', 'Country/Region/Territory', '', 'combobox'), profile, run, []).value == 'Singapore'
+
+
+def test_availability_education_level_and_a_current_roles_month_end_resolve_from_the_profile(run):
+    profile = PROFILE.model_copy(update=dict(availability_start='2027-01-11', availability_end='2027-06-30',
+                                             education=[Education(school='Singapore Polytechnic', degree='Diploma')],
+                                             experience=[Experience(employer='A*STAR', start_date='June 2026', end_date='Present', current=True)]))
+    assert resolve(FormField('a', 'Availability start date', '', 'text'), profile, run, []).value == '2027-01-11'
+    assert resolve(FormField('b', 'Available until', '', 'text'), profile, run, []).value == '2027-06-30'
+    assert resolve(FormField('c', 'Education Level', '', 'combobox', group='education', row=0), profile, run, []).value == 'Diploma'
+    current = resolve(FormField('d', 'End date', '', 'month', group='experience', row=0), profile, run, [])
+    assert current.value is None and 'profile as YYYY-MM' not in current.reason  # left blank when optional, not "fix the profile"
+    assert resolve(FormField('e', 'Start date', '', 'month', group='experience', row=0), profile, run, []).value == '2026-06'

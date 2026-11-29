@@ -56,6 +56,8 @@ ALIASES = {
     "executive summary of your resume": "summary", "summary": "summary",
     "gender": "gender", "race/ethnicity": "race_ethnicity",
     "veteran status": "veteran_status", "disability status": "disability_status",
+    "availability start date": "availability_start", "available from": "availability_start", "earliest start date": "availability_start",
+    "availability end date": "availability_end", "available until": "availability_end",
 }
 # Form numbering ("3. Mobile Number", "17.Where…"), a lead-in ("Please provide your …", "What are your …"), "(optional)" and British
 # spelling don't change what a question asks.
@@ -79,7 +81,7 @@ ROW_ALIASES = {
     # into that scale once per employer.
     "language_proficiency": {"language": "language", "proficiency": "proficiency", "fluent": "fluent", "native language": "fluent", "i am fluent in this language": "fluent", "i am fluent in this language.": "fluent",
                              "speaking": "proficiency", "writing": "proficiency", "reading": "proficiency", "comprehension": "proficiency", "overall": "proficiency"},
-    "education": {"school": "school", "school or university": "school", "institution": "school", "degree": "degree",
+    "education": {"school": "school", "school or university": "school", "institution": "school", "degree": "degree", "education level": "degree",
                   "field of study": "major", "major": "major", "gpa": "gpa", "currently attending": "current", "from": "start_date", "to": "end_date",
                   "start date": "start_date", "end date": "end_date"},
     "websites": {"url": "url"},
@@ -100,6 +102,7 @@ FACTS = {
     "city": "city", "region": "state or province", "postal_code": "postal or ZIP code", "country": "country of residence",
     "linkedin_url": "LinkedIn profile URL", "github_url": "GitHub profile URL", "portfolio_url": "personal website or portfolio URL",
     "skills": "skills", "languages": "languages spoken",
+    "availability_start": "date available to start work (YYYY-MM-DD)", "availability_end": "last date available to work (YYYY-MM-DD)",
 }
 ROW_FACTS = {
     "education": ("education", {"school": "school", "degree": "degree", "major": "field of study", "gpa": "GPA",
@@ -332,7 +335,8 @@ def profile_fact(field, profile: ApplicantProfile) -> Resolution:
                 except ValueError:
                     continue
             else:
-                return Resolution(reason="Enter this date in the profile as YYYY-MM or YYYY-MM-DD.")
+                # A current role's "Present" has no month: unanswered, like a date box below, so an optional end is left blank.
+                return Resolution(reason=UNANSWERED if getattr(source, "current", False) else "Enter this date in the profile as YYYY-MM or YYYY-MM-DD.")
         if field.kind == "date" and attr in {"start_date", "end_date"} and value:
             # A date box reads ISO; a date known only to its month goes as YYYY-MM, which a full date in that month matches.
             for fmt, out in (("%Y-%m-%d", "%Y-%m-%d"), ("%Y-%m", "%Y-%m"), ("%b %Y", "%Y-%m"), ("%B %Y", "%Y-%m")):
