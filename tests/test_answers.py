@@ -283,6 +283,19 @@ def test_tencents_country_region_territory_labels_resolve(run):
     assert resolve(FormField('c', 'Country/Region/Territory', '', 'combobox'), profile, run, []).value == 'Singapore'
 
 
+def test_each_school_row_gets_its_own_transcript_and_the_profiles_answers_the_first_row_and_single_uploads(run):
+    row = lambda i: FormField('t', 'Transcript', '', 'file', group='education', row=i)
+    profile = PROFILE.model_copy(update={'transcript_path': '/tmp/nus.pdf', 'education': [Education(school='NUS'), Education(school='SP')]})
+    assert resolve(row(0), profile, run, []).value == '/tmp/nus.pdf'
+    assert resolve(row(1), profile, run, []).value is None  # never the university's transcript for the polytechnic (seen on Monee)
+    assert resolve(FormField('u', 'Academic transcript (PDF)', '', 'file'), profile, run, []).value == '/tmp/nus.pdf'
+    assert resolve(FormField('x', 'Transcript', '', 'text'), profile, run, []).value != '/tmp/nus.pdf'
+    both = profile.model_copy(update={'education': [Education(school='NUS'), Education(school='SP', transcript_path='/tmp/sp.pdf')]})
+    assert resolve(row(1), both, run, []).value == '/tmp/sp.pdf' and resolve(row(0), both, run, []).value == '/tmp/nus.pdf'
+    rows_only = both.model_copy(update={'transcript_path': ''})
+    assert resolve(FormField('u', 'Transcript', '', 'file'), rows_only, run, []).value == '/tmp/sp.pdf'  # the only transcript held
+
+
 def test_availability_education_level_and_a_current_roles_month_end_resolve_from_the_profile(run):
     profile = PROFILE.model_copy(update=dict(availability_start='2027-01-11', availability_end='2027-06-30',
                                              education=[Education(school='Singapore Polytechnic', degree='Diploma')],

@@ -539,7 +539,8 @@
         if(proof?.receipt&&proof.receipt!==receipt){field.invalid=true;continue;}
         if(proof&&receipt&&!field.invalid&&receiptName(receipt)===proof.name){
           if(!proof.receipt)proof.receipt=receipt;
-          if(proof.receipt===receipt)field.file_digest=proof.digest;
+          // A receipt-only upload (Monee clears its input) reads back as the file it proves, so the review shows and accepts it.
+          if(proof.receipt===receipt){field.file_digest=proof.digest;field.value||=proof.name;}
         }
         if(selected){
           const digest=hex(await crypto.subtle.digest('SHA-256',await selected.arrayBuffer()));
@@ -608,7 +609,7 @@
           if(e?.matches('button[aria-pressed]')){if(p.value!=null&&!p.omit&&same(e.innerText,String(p.value))&&e.getAttribute('aria-pressed')!=='true')e.click();continue;}
           // A native adapter's own widgets are set by its choose(); a direct-fill adapter leaves every plain control to approved values.
           // Workday dropdown buttons are chosen by choose(): writing their value changes nothing visible, and the blur closes an open listbox.
-          if(e && !site?.custom?.(e) && !e.matches('button[aria-haspopup=listbox]') && (p.ref?.startsWith('answer:') || p.ref==='profile:cover_letter' || p.ref==='profile:cover_letter_path' ||
+          if(e && !site?.custom?.(e) && !e.matches('button[aria-haspopup=listbox]') && (p.ref?.startsWith('answer:') || p.ref==='profile:cover_letter' || p.ref==='profile:cover_letter_path' || /^profile:(?:education\.\d+\.)?transcript_path$/.test(p.ref) ||
             config.adapter==='workday' && !authControls().passwords.length && p.ref?.startsWith('profile:') && e.matches('input:not([type=file]),textarea,select') && !prompt(e) ||
             (site?.fill==='direct'||config.direct) && p.ref?.startsWith('profile:') && e.matches('input,textarea,select') && !prompt(e))){
             if(e.type==='file')void upload(null,e);

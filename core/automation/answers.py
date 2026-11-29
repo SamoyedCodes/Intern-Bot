@@ -266,6 +266,21 @@ def resolve(field, profile: ApplicantProfile, run: ApplicationRun, answers) -> R
 
 def profile_fact(field, profile: ApplicantProfile) -> Resolution:
     attr = None
+    # A transcript upload in an education row takes that school's transcript. The profile's transcript is your current school's: it
+    # answers the first row and a form's single transcript upload, never another school's row (Monee asks one per school).
+    if field.kind == "file" and "transcript" in normalized(field.label):
+        schools = profile_rows(profile, "education")
+        if field.group == "education":
+            own = schools[field.row].transcript_path if field.row < len(schools) else ""
+            if own:
+                return Resolution(own, f"profile:education.{field.row}.transcript_path")
+            if field.row == 0 and profile.transcript_path:
+                return Resolution(profile.transcript_path, "profile:transcript_path")
+        else:
+            held = [("profile:transcript_path", profile.transcript_path)] + [(f"profile:education.{i}.transcript_path", s.transcript_path) for i, s in enumerate(schools)]
+            ref, single = next(((ref, path) for ref, path in held if path), ("", ""))
+            if single:
+                return Resolution(single, ref)
     source = profile
     if field.group:
         source = profile_rows(profile, field.group)[field.row]

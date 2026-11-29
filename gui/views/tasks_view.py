@@ -1308,6 +1308,24 @@ class TasksView(QWidget):
             return
         AssistantDialog(self.store, run, mode="compare", parent=self).exec()
 
+    def adopt_profile(self, name, before, after):
+        """A saved profile reaches the unsent applications still on its previous copy (a transcript added later, say). One whose
+        profile you edited on its own, or one sent or running, keeps its snapshot. A reviewed one is rechecked before it can be sent."""
+        adopted = 0
+        for run in self.tasks:
+            if (run.profile_name != name or not run.profile_snapshot or run.profile_snapshot.revision != before.revision
+                    or run.id == self._active_id or run.status == "running"
+                    or run.submission_attempted or run.is_submitted or run.submitted_at or run.pipeline != "saved"):
+                continue
+            run.profile_snapshot, run.approved_review = after.model_copy(deep=True), {}
+            if run.status == "ready_for_review":
+                run.status = "needs_input"
+            self.store.save_run(run)
+            adopted += 1
+        if adopted:
+            self.render()
+        return adopted
+
     def edit_profile(self):
         run = self.selected()
         if not run or self._active_id or run.is_submitted or run.submission_attempted or run.pipeline != "saved":

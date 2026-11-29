@@ -171,6 +171,7 @@ class Education(BaseModel):
     end_date: str = ""
     gpa: str = ""
     current: bool | None = None
+    transcript_path: str = ""  # This school's transcript, for forms that ask one per education entry.
 
 
 class Experience(BaseModel):
@@ -236,6 +237,7 @@ class ApplicantProfile(BaseModel):
     portfolio_url: str = ""
     resume_path: str = ""
     cover_letter_path: str = ""
+    transcript_path: str = ""
     cover_letter: str = ""
     education: list[Education] = Field(default_factory=list)
     experience: list[Experience] = Field(default_factory=list)

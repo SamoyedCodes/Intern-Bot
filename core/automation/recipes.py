@@ -154,7 +154,8 @@ def answered_value(captured, profile):
     if captured["kind"] == "radio":
         return captured.get("option") if value is True else None
     if captured["kind"] == "file":
-        return next((path for path in (profile.resume_path, profile.cover_letter_path) if path and value == Path(path).name), None)
+        documents = (profile.resume_path, profile.cover_letter_path, profile.transcript_path, *(school.transcript_path for school in profile.education))
+        return next((path for path in documents if path and value == Path(path).name), None)
     if captured["kind"] == "password" or captured.get("disabled") or value in ("", None):
         return None
     return value

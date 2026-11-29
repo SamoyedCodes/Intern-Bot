@@ -21,13 +21,13 @@ from gui.theme import form_layout, MessageBar, ReadableTree, button, card, dot_i
 BOOLEAN_FIELDS = {"work_authorized", "requires_sponsorship", "hispanic_or_latino"}
 ROW_BOOLEANS = {"current", "fluent"}
 LONG_FIELDS = {"summary", "cover_letter", "standing_answers"}
-FILE_FIELDS = {"resume_path": "Choose resume", "cover_letter_path": "Choose cover letter"}
+FILE_FIELDS = {"resume_path": "Choose resume", "cover_letter_path": "Choose cover letter", "transcript_path": "Choose transcript"}
 TABLES = {"education": (Education, "Add education"), "experience": (Experience, "Add experience"), "language_proficiency": (Language, "Add language")}
 DATE_HINT = "Use dates in the format your target forms expect, such as 2026-05."
 SECTIONS = [
     ("Name", "", ["first_name", "last_name", "middle_name", "preferred_name", "preferred_middle_name", "preferred_last_name", "name_prefix", "name_suffix", "pronouns"]),
     ("Contact", "Where employers should reach you.", ["email", "phone", "phone_country_code", "phone_number", "phone_device_type", "address_line1", "address_line2", "city", "region", "postal_code", "country"]),
-    ("Documents", "Uploaded with their original bytes and file type.", ["resume_path", "cover_letter_path", "cover_letter"]),
+    ("Documents", "Uploaded with their original bytes and file type.", ["resume_path", "transcript_path", "cover_letter_path", "cover_letter"]),
     ("Links", "", ["linkedin_url", "github_url", "portfolio_url"]),
     ("Citizenship & eligibility", "For Singapore jobs, work authorization defaults to Yes. Leave a field blank or Unknown to answer for each application.", ["work_authorized", "requires_sponsorship", "citizenship", "nationality", "employment_age"]),
     ("Availability", "When you can work, for internship forms that ask. Use YYYY-MM-DD.", ["availability_start", "availability_end"]),
@@ -48,6 +48,7 @@ LABELS = {
     "phone_device_type": ("Phone type", "Mobile"), "address_line1": ("Address line 1", ""), "address_line2": ("Address line 2", ""),
     "city": ("City", ""), "region": ("State or province", ""), "postal_code": ("Postal code", ""), "country": ("Country", ""),
     "resume_path": ("Resume", "PDF, Word, RTF or text file"), "cover_letter_path": ("Cover letter file", "Optional"),
+    "transcript_path": ("Transcript", "Optional. Your current school's; other schools' go in their Education rows"),
     "cover_letter": ("Cover letter text", "Used where a form asks for text instead of a file"),
     "linkedin_url": ("LinkedIn", "https://www.linkedin.com/in/…"), "github_url": ("GitHub", "https://github.com/…"),
     "portfolio_url": ("Portfolio or website", "https://…"),
@@ -60,7 +61,7 @@ LABELS = {
     "gender": ("Gender", ""), "race_ethnicity": ("Race or ethnicity", ""), "hispanic_or_latino": ("Hispanic or Latino", ""),
     "veteran_status": ("Veteran status", ""), "disability_status": ("Disability status", ""),
 }
-COLUMNS = {"job_title": "Job title", "start_date": "Start", "end_date": "End", "gpa": "GPA"}
+COLUMNS = {"job_title": "Job title", "start_date": "Start", "end_date": "End", "gpa": "GPA", "transcript_path": "Transcript"}
 # Declarations are accepted per application and wording; stable facts are worth reusing everywhere. Anything else defaults to this application.
 DECLARATION = re.compile(r"\b(agree|consent|acknowledg|certif|declar|attest|confirm|understand|privacy|terms)", re.I)
 STABLE_FACT = re.compile(r"authori[sz]ed to work|sponsor|visa|citizen|nationality|degree|graduat|\bgpa\b|universit|school|major|field of study|gender|race|ethnic|veteran|disabilit|hispanic|pronoun|linkedin|github|portfolio|website|language|phone|address|country|city|postal|zip|legal name|18 years|hear about|year of study|notice period", re.I)
@@ -167,6 +168,9 @@ class ProfileEditor(QWidget):
         box.addWidget(widget, 1)
         actions = QHBoxLayout()
         actions.addWidget(button(add_text, lambda: self.add_row(widget, keys, {})))
+        if "transcript_path" in keys:
+            actions.addWidget(button("Choose transcript…", lambda: self.pick_row_transcript(widget, keys.index("transcript_path")),
+                                     tip="Attach this school's transcript to the selected row"))
         actions.addWidget(button("Remove selected", lambda: self.remove_row(widget), "danger"))
         actions.addStretch()
         box.addLayout(actions)
@@ -194,6 +198,14 @@ class ProfileEditor(QWidget):
         path, _ = QFileDialog.getOpenFileName(self, FILE_FIELDS[key], "", "Documents (*.pdf *.doc *.docx *.txt *.rtf)")
         if path:
             self.inputs[key].setText(path)
+
+    def pick_row_transcript(self, table, col):
+        if table.currentRow() < 0:
+            QMessageBox.information(self, "Choose transcript", "Select the school's row first.")
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Choose transcript", "", "Documents (*.pdf *.doc *.docx *.txt *.rtf)")
+        if path:
+            table.setItem(table.currentRow(), col, QTableWidgetItem(path))
 
     def add_row(self, table, keys, values):
         row = table.rowCount()

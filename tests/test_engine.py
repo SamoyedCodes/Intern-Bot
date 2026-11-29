@@ -945,6 +945,26 @@ async def test_workday_native_profile_fields_do_not_wait_for_a_stalled_picker(co
     assert {f['row'] for f in fields if f['group']=='experience'} == ({1} if existing else {0})
 
 
+async def test_a_receipt_only_upload_reads_back_as_the_file_it_proves(context, store, tmp_path):
+    # Monee clears its file input and shows the file in a panel: the review needs the name, or it can't be approved as seen.
+    import hashlib
+    resume = tmp_path / 'resume.pdf'
+    resume.write_bytes(b'fixture resume bytes')
+    html = '''<form><div class="ant-form-item"><label for=r>Resume</label><div class="ant-upload-wrapper">
+    <input id=r type=file onchange="this.insertAdjacentHTML('afterend',`<div class='resume-parsed-container'><p>resume.pdf</p></div>`);this.files=new DataTransfer().files">
+    </div></div></form>'''
+    page = await open_fixture(context, 'monee', html)
+    bridge, _, _, _, _ = await prepare(page, store, 'monee', ApplicantProfile(resume_path=str(resume)))
+    await bridge.command('start')
+    await page.locator('.resume-parsed-container').wait_for()
+    for _ in range(40):
+        [field] = [f for f in (await bridge.command('scan'))['fields'] if f['kind'] == 'file']
+        if field['file_digest']:
+            break
+        await asyncio.sleep(.1)
+    assert field['value'] == 'resume.pdf' and field['file_digest'] == hashlib.sha256(resume.read_bytes()).hexdigest()
+
+
 @pytest.mark.parametrize('reprepare', [False, True])
 async def test_workday_cleared_file_input_keeps_digest_only_for_the_original_receipt(context, store, tmp_path, reprepare):
     import hashlib

@@ -6,7 +6,7 @@
 // Per page, across the runtime's restarts: Monee rewrites the form from the uploaded resume, so fills wait for that.
 const parse = {before: null, resumeInput: null, approved: false, doneAt: 0, marked: false};
 // The profile's education and job counts; rows the parser didn't make are added after it has finished, once per count.
-const rows = {wanted: null, clickedAt: {}};
+const rows = {wanted: null, clickedAt: {}, parsed: {}};  // parsed: how many cards the parser made, before the first added one
 (globalThis.internAdapters ||= []).push(R => {
   const text = e => (e?.innerText || e?.textContent || '').trim();
   const norm = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -173,8 +173,16 @@ const rows = {wanted: null, clickedAt: {}};
       parse.before ??= new Map(controls().map(e => [e, current(e)]));
       parse.resumeInput = resumeItem()?.querySelector('input[type=file]') || parse.resumeInput;
       for (const group of parse.marked && rows.wanted ? ['education', 'experience'] : []) {
-        const count = document.querySelectorAll(`.${group}-entry-card`).length, add = document.querySelector(`.add-${group}-button:not([disabled])`);
-        if (count < rows.wanted[group] && add && rows.clickedAt[group] !== count) { rows.clickedAt[group] = count; add.click(); }
+        const cards = document.querySelectorAll(`.${group}-entry-card`), add = document.querySelector(`.add-${group}-button:not([disabled])`);
+        if (cards.length < rows.wanted[group] && add && rows.clickedAt[group] !== cards.length) {
+          rows.parsed[group] ??= cards.length;
+          rows.clickedAt[group] = cards.length;
+          add.click();
+        }
+        // An added card is ours, but Monee may prefill it from the parsed current job (seen: A*STAR in the card added for ANOR), so
+        // whatever it holds counts as Monee's: approved values replace it.
+        [...cards].slice(rows.parsed[group] ?? cards.length).forEach(card => card.querySelectorAll('input:not([type=file]), .month-year-picker-input')
+          .forEach(e => e.setAttribute('data-intern-site-filled', '')));
       }
       for (const card of document.querySelectorAll('.education-entry-card, .experience-entry-card')) {
         card.setAttribute('data-intern-row', '');

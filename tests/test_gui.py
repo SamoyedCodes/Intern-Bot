@@ -49,6 +49,25 @@ def test_profile_save_keeps_structured_fields(window):
     assert profile.education[0].school == 'Example University'
 
 
+def test_saving_a_profile_reaches_unsent_applications_still_on_its_previous_copy(window):
+    view, tasks = window.profile_view, window.tasks_view
+    assert view.save_profile()
+    name = view.profile_names.currentText()
+    old = window.store.profiles()[name]
+    follows = ApplicationRun(job_url=URL, profile_name=name, profile_snapshot=old, status='ready_for_review', approved_review={'x': 'y'})
+    edited = ApplicationRun(job_url=URL + '2', profile_name=name, profile_snapshot=old.model_copy(update={'skills': 'Own'}), status='needs_input')
+    sent = ApplicationRun(job_url=URL + '3', profile_name=name, profile_snapshot=old, status='ready_for_review', submission_attempted=True)
+    for run in (follows, edited, sent):
+        window.store.save_run(run)
+    tasks.load_state()
+    view.editor.inputs['first_name'].setText('Ada')
+    assert view.save_profile()
+    runs = {run.id: run for run in window.store.runs()}
+    assert runs[follows.id].profile_snapshot.first_name == 'Ada' and runs[follows.id].status == 'needs_input' and not runs[follows.id].approved_review
+    assert runs[edited.id].profile_snapshot.skills == 'Own' and runs[edited.id].profile_snapshot.first_name != 'Ada'
+    assert runs[sent.id].profile_snapshot.first_name != 'Ada'
+
+
 @pytest.mark.parametrize('choice', [False, None])
 def test_eligibility_editor_saves_and_restores_choices_without_losing_legacy_facts(window, choice):
     view = window.profile_view

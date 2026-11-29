@@ -28,7 +28,8 @@ def translate(profile, run, answers):
         return {'yes': True, 'no': False, 'i choose not to disclose': 'undisclosed'}.get(normalized(value))
     # Approved file answers (an absolute path to a document) are uploaded the same way as the profile's documents.
     uploads = [a.value for a in applicable(answers, profile, run) if isinstance(a.value, str) and Path(a.value).is_absolute() and Path(a.value).is_file()]
-    files = {p: file_payload(p) for p in (profile.resume_path, profile.cover_letter_path, *uploads) if p}
+    files = {p: file_payload(p) for p in (profile.resume_path, profile.cover_letter_path, profile.transcript_path,
+                                          *(school.transcript_path for school in profile.education), *uploads) if p}
     # Structured rows and the legacy text list must resolve to the same rows the adapter creates.
     languages = [dict(language=l.language, proficiency=l.proficiency, fluent=l.fluent) for l in profile_rows(profile, 'language_proficiency')]
     translated = {

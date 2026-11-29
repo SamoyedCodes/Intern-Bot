@@ -1,7 +1,7 @@
 """Applicant profiles (sectioned editor) and explicit employer credential editor."""
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QInputDialog, QLineEdit, QMenu, QProgressBar, QVBoxLayout, QWidget,
@@ -19,6 +19,8 @@ ESSENTIALS = {"first_name": "first name", "last_name": "last name", "email": "em
 
 
 class ProfileView(QWidget):
+    saved = Signal(str, object, object)  # profile name, as it was, as saved: unsent applications on the old copy follow it
+
     def __init__(self, store=None):
         super().__init__()
         self.store = store or LocalStore()
@@ -72,9 +74,15 @@ class ProfileView(QWidget):
         self.essentials.setText(f"{len(ESSENTIALS) - len(missing)} of {len(ESSENTIALS)} essentials"
                                 + (f" · missing {', '.join(missing)}" if missing else " · ready to apply"))
 
+    def _save(self, name, profile):
+        before = self.store.profiles().get(name)
+        self.store.save_profile(name, profile)
+        if before:
+            self.saved.emit(name, before, self.store.profiles()[name])
+
     def save_profile(self):
         try:
-            self.store.save_profile(self.profile_names.currentText(), self.editor.profile())
+            self._save(self.profile_names.currentText(), self.editor.profile())
         except ValueError:
             self.notice.notify("Check the profile values. Age must be a whole number or blank.", "danger")
             return False
@@ -82,13 +90,13 @@ class ProfileView(QWidget):
             self.notice.notify("Couldn't save the profile. Check local data access and try again.", "danger")
             return False
         self.set_dirty(False)
-        self.notice.notify("Profile saved. New applications use it; existing ones keep their own snapshot.", "success")
+        self.notice.notify("Profile saved. New applications and unsent ones that use it take it; one whose profile you edited keeps that.", "success")
         return True
 
     def switch_profile(self, name):
         old_name = self.store.get("active_profile", "Default")
         try:
-            self.store.save_profile(old_name, self.editor.profile())
+            self._save(old_name, self.editor.profile())
             profile = self.store.profiles()[name]
             self.store.save_profile(name, profile)
             self.editor.load_profile(profile)

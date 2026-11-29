@@ -280,6 +280,7 @@ class MainWindow(QMainWindow):
 
         self.tasks_view.changed.connect(self.update_status)
         self.tasks_view.open_profile.connect(self.open_profile_section)
+        self.profile_view.saved.connect(self.tasks_view.adopt_profile)
         QGuiApplication.styleHints().colorSchemeChanged.connect(lambda *_: self.tasks_view.render())
         for index in range(len(self.PAGES)):
             shortcut(f"Ctrl+{index + 1}", self, lambda i=index: self._select_nav(i))
