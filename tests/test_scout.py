@@ -368,6 +368,7 @@ def test_log_failure_keeps_database_results_and_reports_partial(store, monkeypat
 def test_scout_render_escapes_posting_html_and_keeps_hours_unknown(window):
     item = opportunity()
     item.reason = '<script>bad()</script>'
+    item.deadline = (datetime.now(SG) + timedelta(days=30)).date().isoformat()  # Scout greys out Prepare once the real date passes it
     window.store.save_opportunity(item)
     view = window.scout_view
     view.history.setCurrentIndex(1)
@@ -458,6 +459,7 @@ def test_scout_prepare_button_fills_browser_reaches_review_and_reopens_existing(
     monkeypatch.setattr(service_module, 'AsyncPlaywrightManager', lambda **kwargs: AsyncPlaywrightManager(**{**kwargs, 'headless': True}))
     monkeypatch.setattr(tasks_module, 'desktop_notification', lambda *a: None)
     item = opportunity(url=url)
+    item.deadline = (datetime.now(SG) + timedelta(days=30)).date().isoformat()  # Scout greys out Prepare once the real date passes it
     item.profile_snapshot = ApplicantProfile(first_name='Ada', last_name='Example', email='ada@example.test')
     window.store.save_opportunity(item)
     window._select_nav(4)

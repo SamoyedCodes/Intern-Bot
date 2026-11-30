@@ -2,14 +2,15 @@
 import re
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QScrollArea,
-    QFrame, QSizePolicy, QSplitter, QStackedWidget, QTableWidget, QTableWidgetItem, QToolButton, QVBoxLayout, QWidget,
+    QFrame, QSizePolicy, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget, QTableWidgetItem,
+    QToolButton, QVBoxLayout, QWidget,
 )
 
 from core.automation.assistant import ai_config
@@ -19,7 +20,7 @@ from core.automation.models import ACCOUNT_STAGES, ApplicantProfile, Application
 from core.automation.review import review_values
 from core.automation.service import AutomationService
 from core.storage.local_store import LocalStore
-from core.tracker import PIPELINE, activity, export_csv, import_csv
+from core.tracker import PIPELINE, export_csv, import_csv
 from gui.theme import DARK, TOKENS, form_layout, FlowLayout, MessageBar, button, card, dot_icon, label, more_button, restyle, shortcut, station_heading
 from gui.workshop import Workshop
 from gui.views.application_dialogs import ProfileDialog, RecipeReviewDialog, ReviewDialog, RunDetailsDialog
@@ -76,6 +77,40 @@ def status_meta(run):
     if run.status == "needs_input":
         return ("Needs your answer" if any(i.question for i in run.interventions) else "Needs attention"), "warning", "Needs you"
     return STATUS[run.status]
+
+
+def open_items(run):
+    """What a run needs from you, one (title, detail, question) per item: the To do column counts them and the inspector lists them."""
+    if status_meta(run)[2] != "Needs you":
+        return []
+    if unsupported(run):
+        return [("Teach this site", "It needs a filling guide. Teach it once, or choose Fill with AI from More actions.", "")]
+    items = {}
+    for i in run.interventions:
+        # The answer dialog asks a tick-all-that-apply list ("Question — Option") as one question.
+        title = (i.question.rsplit(" — ", 1)[0] if i.field_kind == "checkbox" else i.question) or i.message
+        items.setdefault(title, (title, i.message if i.question else "", i.question))
+    if items:
+        return list(items.values())
+    if receipt_unconfirmed(run):
+        return [("Check the employer's confirmation", "It was sent once. Intern-Bot won't send it again.", "")]
+    if run.status == "ready_for_review":
+        return [("Approve and send", f"{sum(f.disposition == 'verified' for f in run.fields.values())} fields checked", "")]
+    return [(status_meta(run)[0], "", "")]
+
+
+def todo_text(run, items):
+    """The To do cell: '3 to resolve', '1 question', '1 approval', '1 retry'."""
+    n = len(items)
+    if not n:
+        return ""
+    if run.status == "ready_for_review" and not receipt_unconfirmed(run):
+        return f"{n} approval"
+    if run.status == "failed" and n == 1:
+        return "1 retry"
+    if all(i.question and i.kind == "answer" for i in run.interventions):
+        return f"{n} question" + ("s" if n > 1 else "")
+    return f"{n} to resolve"
 
 
 def ago(iso):
@@ -162,6 +197,44 @@ class Item(QTableWidgetItem):
     def __lt__(self, other):
         mine, theirs = self.data(Qt.UserRole + 1), other.data(Qt.UserRole + 1)
         return mine < theirs if mine is not None and theirs is not None else self.text().casefold() < other.text().casefold()
+
+
+class CountCell(QStyledItemDelegate):
+    """To do as an amber pill (your turn), Fields as a short bar before its count."""
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text, opt.text = opt.text, ""
+        opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)  # row background and selection
+        if not text:
+            return
+        painter.save()
+        painter.setRenderHint(QPainter.Antialiasing)
+        rect = QRectF(option.rect.adjusted(8, 0, -8, 0))
+        painter.setPen(Qt.NoPen)
+        if index.column() == 4:
+            font = QFont(opt.font)
+            font.setPixelSize(12)
+            font.setWeight(QFont.DemiBold)
+            pill = QRectF(rect.left(), rect.center().y() - 10, min(rect.width(), QFontMetrics(font).horizontalAdvance(text) + 16), 20)
+            tone = QColor(TOKENS["warning"])
+            painter.setBrush(QColor(tone.red(), tone.green(), tone.blue(), 40))
+            painter.drawRoundedRect(pill, 10, 10)
+            painter.setFont(font)
+            painter.setPen(tone)
+            painter.drawText(pill, Qt.AlignCenter, text)
+        else:
+            share = index.data(Qt.UserRole + 1)
+            track = QRectF(rect.left(), rect.center().y() - 2, 40, 4)
+            painter.setBrush(QColor(TOKENS["border"]))
+            painter.drawRoundedRect(track, 2, 2)
+            painter.setBrush(QColor(TOKENS["success" if share >= 1 else "text2"]))
+            painter.drawRoundedRect(QRectF(track.left(), track.top(), track.width() * share, 4), 2, 2)
+            painter.setFont(opt.font)
+            painter.setPen(QColor(TOKENS["text2"]))
+            painter.drawText(rect.adjusted(48, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, text)
+        painter.restore()
 
 
 class TaskDialog(QDialog):
@@ -301,7 +374,6 @@ class TasksView(QWidget):
         self.side.setHandleWidth(10)
         self.side.setChildrenCollapsible(False)
         self.side.setMinimumWidth(360)
-        self.side.setMaximumWidth(470)
         self.side.addWidget(self.queue_panel)
         self.body = QStackedWidget()
         self.body.addWidget(self._build_empty())
@@ -311,9 +383,7 @@ class TasksView(QWidget):
         self.side.setStretchFactor(1, 3)
         self.side.setSizes([250, 380])
         splitter.addWidget(self.side)
-        splitter.setStretchFactor(0, 1)
-        splitter.setStretchFactor(1, 0)
-        splitter.setSizes([760, 410])
+        splitter.setStretchFactor(0, 1)  # switch_scene sizes the columns for the view
         splitter.splitterMoved.connect(lambda *_: self.fit_columns())
         layout.addWidget(splitter, 1)
         for keys in (QKeySequence(Qt.Key_Return), QKeySequence(Qt.Key_Enter)):
@@ -377,6 +447,12 @@ class TasksView(QWidget):
         else:
             self.side.insertWidget(0, self.queue_panel)
             self.side.setSizes([250, 380])
+        # Beside the chart, the queue and inspector get two thirds and keep that share as the window grows.
+        # In List view the queue fills the left and the inspector keeps a narrow column.
+        self.splitter.setStretchFactor(1, 0 if index == 2 else 2)
+        total = sum(self.splitter.sizes()) if self.splitter.isVisible() else 1220  # unshown: the default 1280 px window
+        side = 410 if index == 2 else total * 2 // 3
+        self.splitter.setSizes([total - side, side])
         self.queue_panel.show()
         if save:
             self.store.put("application_view", self.scene_modes.button(index).text())
@@ -469,8 +545,8 @@ class TasksView(QWidget):
         return self.bulk_bar
 
     def _build_table(self):
-        self.table = QTableWidget(0, 6)
-        self.table.setHorizontalHeaderLabels(["", "Company", "Role", "Status", "Next step", "Updated"])
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(["", "Company", "Role", "Status", "To do", "Fields", "Updated"])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SingleSelection)
@@ -484,6 +560,7 @@ class TasksView(QWidget):
         header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
         header.setHighlightSections(False)
         header.setSectionResizeMode(0, QHeaderView.Fixed)
+        header.setSectionResizeMode(2, QHeaderView.Stretch)
         self.select_all_visible = QCheckBox(header.viewport())
         self.select_all_visible.setAccessibleName("Select all visible")
         self.select_all_visible.setToolTip("Select all visible applications")
@@ -494,12 +571,15 @@ class TasksView(QWidget):
         self.select_all_visible.adjustSize()
         header.geometriesChanged.connect(position_checkbox)
         self.table.horizontalScrollBar().valueChanged.connect(position_checkbox)
-        for column, width in ((0, 40), (1, 148), (2, 164), (3, 178), (5, 80)):
+        for column, width in ((0, 40), (1, 148), (3, 178), (4, 112), (5, 104), (6, 80)):
             self.table.setColumnWidth(column, width)
+        self.count_cell = CountCell(self.table)
+        for column in (4, 5):
+            self.table.setItemDelegateForColumn(column, self.count_cell)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.table.setSortingEnabled(True)
         self.table.viewport().installEventFilter(self)
-        self.table.sortByColumn(5, Qt.DescendingOrder)
+        self.table.sortByColumn(6, Qt.DescendingOrder)
         self.table.itemSelectionChanged.connect(self.show_selected)
         self.table.itemChanged.connect(self.check_row)
         self.table.doubleClicked.connect(lambda index: self.primary_action() if index.column() else None)
@@ -541,14 +621,14 @@ class TasksView(QWidget):
         self.d_platform = label(role="muted", wrap=False)
         for widget in (self.d_dot, self.d_status):
             status_row.addWidget(widget)
-        status_row.addStretch(0)
-        self.d_status.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        status_row.addSpacing(8)
+        status_row.addWidget(self.d_platform, 1)  # the site sits on the status line, leaving the height to the checklist
         body.addLayout(status_row)
-        body.addWidget(self.d_platform)
         for widget in (self.d_title, self.d_role, self.d_platform, self.d_status):
             widget.setMinimumWidth(0)
             widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
             widget.setWordWrap(True)
+        self.d_status.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
 
         actions = QHBoxLayout()
         actions.setSpacing(6)
@@ -580,13 +660,24 @@ class TasksView(QWidget):
         self.cancel_action = self.detail_menu.addAction("Stop and cancel automation", self.cancel)
         actions.addWidget(more_button(self.detail_menu))
 
-        self.callout = QLabel()
-        self.callout.setTextFormat(Qt.PlainText)
-        self.callout.setObjectName("callout")
-        self.callout.setWordWrap(True)
-        self.callout.setMinimumWidth(0)
-        self.callout.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
-        body.addWidget(self.callout)
+        # Everything the application needs from you, numbered; Resolve beside a question opens the answers at it.
+        self.todo = QWidget()
+        todo = QVBoxLayout(self.todo)
+        todo.setContentsMargins(0, 4, 0, 0)
+        todo.setSpacing(6)
+        head = QHBoxLayout()
+        self.todo_title = label(role="todoHead", wrap=False)
+        self.todo_order = label("Resolve in any order", "caption", wrap=False)
+        head.addWidget(self.todo_title, 1)
+        head.addWidget(self.todo_order)
+        todo.addLayout(head)
+        self.todo_list = QVBoxLayout()
+        self.todo_list.setSpacing(6)
+        todo.addLayout(self.todo_list)
+        self.todo_more = label(role="caption")
+        todo.addWidget(self.todo_more)
+        self._todo_key = None
+        body.addWidget(self.todo)
         body.addLayout(actions)
 
         body.addSpacing(4)
@@ -667,20 +758,19 @@ class TasksView(QWidget):
         return super().eventFilter(source, event)
 
     def fit_columns(self):
-        """Keep identity and status visible; the detail pane holds longer next-step text."""
+        """Keep identity, status and what's yours to do visible; Role takes the spare width, and the inspector names it when it's hidden."""
         width = self.table.viewport().width()
-        compact = width < 660
-        self.table.setColumnHidden(5, compact)
-        self.table.setColumnHidden(4, compact)
-        self.table.setColumnHidden(2, width < 470)  # beside the chart: the inspector names the role
+        compact = width < 760
+        for column in (5, 6):  # Fields, Updated
+            self.table.setColumnHidden(column, compact)
+        self.table.setColumnHidden(2, width < 560)
+        self.table.setColumnHidden(4, width < 420)  # Status still says what it needs
         header = self.table.horizontalHeader()
-        for column, width in ((1, 148), (2, 164)):
-            new_mode = QHeaderView.Stretch if compact else QHeaderView.Interactive
-            if header.sectionResizeMode(column) != new_mode:
-                header.setSectionResizeMode(column, new_mode)
-                if not compact:
-                    header.resizeSection(column, width)
-        header.setSectionResizeMode(4, QHeaderView.Stretch)
+        mode = QHeaderView.Stretch if compact else QHeaderView.Interactive
+        if header.sectionResizeMode(1) != mode:
+            header.setSectionResizeMode(1, mode)
+            if not compact:
+                header.resizeSection(1, 148)
 
     def load_state(self):
         self.tasks = self.store.runs()
@@ -725,6 +815,7 @@ class TasksView(QWidget):
         query = self.search.text().strip().casefold()
         group = GROUPS[max(0, self.chips.checkedId())]
         metas = {run.id: status_meta(run) for run in self.tasks}
+        todo = {run.id: open_items(run) for run in self.tasks}
         visible = [r for r in self.tasks if query in f"{r.company} {r.role} {r.job_url}".casefold() and group in ("All", metas[r.id][2])]
         self._checked_ids.intersection_update(r.id for r in visible)
         self.table.blockSignals(True)
@@ -737,13 +828,21 @@ class TasksView(QWidget):
             check.setData(Qt.AccessibleTextRole, f"Select {run.company or run.job_url} — {run.role}")
             check.setCheckState(Qt.Checked if run.id in self._checked_ids else Qt.Unchecked)
             self.table.setItem(row, 0, check)
-            for column, value in enumerate([run.company or site_key(run.job_url), run.role, text, self.next_step(run), ago(run.updated_at)], start=1):
+            total = len(run.fields)
+            resolved = sum(f.disposition in {"verified", "intentionally_omitted"} for f in run.fields.values())
+            cells = [run.company or site_key(run.job_url), run.role, text, todo_text(run, todo[run.id]),
+                     f"{resolved}/{total}" if total else "", ago(run.updated_at)]
+            for column, value in enumerate(cells, start=1):
                 item = Item(value)
                 item.setData(Qt.UserRole, run.id)
                 item.setToolTip(run.job_url if column <= 2 else value)
                 self.table.setItem(row, column, item)
             self.table.item(row, 3).setIcon(dot_icon(tone))
-            self.table.item(row, 5).setData(Qt.UserRole + 1, run.updated_at)
+            self.table.item(row, 4).setData(Qt.UserRole + 1, len(todo[run.id]))
+            self.table.item(row, 4).setToolTip(self.next_step(run))
+            self.table.item(row, 5).setData(Qt.UserRole + 1, resolved / total if total else -1)
+            self.table.item(row, 5).setToolTip(f"{resolved} of {total} fields filled" if total else "No fields checked yet")
+            self.table.item(row, 6).setData(Qt.UserRole + 1, run.updated_at)
         self.table.setSortingEnabled(True)
         self.table_stack.setCurrentIndex(0 if visible else 1)
         if not visible:
@@ -760,10 +859,13 @@ class TasksView(QWidget):
         counts = {name: sum(name in ("All", meta[2]) for meta in metas.values()) for name in GROUPS}
         for index, name in enumerate(GROUPS):
             self.chips.button(index).setText(f"{name} {counts[name]}" if counts[name] else name)
-        _, _, submitted, _ = activity(self.tasks)
         ready = sum(r.status == "ready_for_review" and metas[r.id][2] == "Needs you" and not receipt_unconfirmed(r) for r in self.tasks)
         attention = counts["Needs you"] - ready
-        self.stats.setText(f"{ready} ready to approve · {attention} need attention" + (f" · {submitted} submitted" if submitted else ""))
+        items = sum(map(len, todo.values()))
+        week = (datetime.now(timezone.utc) - timedelta(days=7)).isoformat()
+        sent = sum(bool(r.submitted_at) and r.submitted_at >= week for r in self.tasks)
+        self.stats.setText(" · ".join([f"{ready} ready to approve", f"{attention} need attention"]
+                                      + [f"{items} open item{'s' if items > 1 else ''}"] * bool(items) + [f"{sent} sent this week"] * bool(sent)))
         self.body.setCurrentIndex(1 if self.tasks else 0)
         if not self.tasks:
             self.refresh_empty()
@@ -834,11 +936,7 @@ class TasksView(QWidget):
             self.d_status.setText(text)
             recipe = recipe_for(self.store, run.job_url)
             self.d_platform.setText((ats_name(run.job_url) or (recipe and "Taught site") or "Unrecognized site") + (" · Request mode" if run.mode == "request" else ""))
-            messages = [request.question or request.message for request in run.interventions]
-            if unsupported(run):
-                messages = ["This site needs a filling guide. Teach it once, or choose Fill with AI from More actions."]
-            self.callout.setText("\n".join(dict.fromkeys(messages)))
-            self.callout.setVisible(bool(messages))
+            self.show_todo(run, open_items(run))
             total = len(run.fields)
             verified = sum(f.disposition == "verified" for f in run.fields.values())
             omitted = sum(f.disposition == "intentionally_omitted" for f in run.fields.values())
@@ -875,6 +973,47 @@ class TasksView(QWidget):
                 widget.setEnabled(run.id != self._active_id)
         self.update_actions()
 
+    def show_todo(self, run, items):
+        self.todo.setVisible(bool(items))
+        if (run.id, items) == self._todo_key:
+            return
+        self._todo_key = (run.id, items)
+        n = len(items)
+        self.todo_title.setText(f"{n} {'thing needs' if n == 1 else 'things need'} you")
+        self.todo_order.setVisible(n > 1)
+        while self.todo_list.count():
+            row = self.todo_list.takeAt(0).widget()
+            row.hide()
+            row.deleteLater()
+        shown = items[:3]  # the action below stays in view; a long question list is one click away, under Answer all
+        for number, (title, detail, question) in enumerate(shown, 1):
+            row = QFrame()
+            row.setObjectName("todoItem")
+            line = QHBoxLayout(row)
+            line.setContentsMargins(10, 6, 6, 6)
+            line.setSpacing(10)
+            mark = QLabel(str(number))
+            mark.setObjectName("todoNumber")
+            mark.setAlignment(Qt.AlignCenter)
+            mark.setFixedSize(22, 22)
+            line.addWidget(mark, 0, Qt.AlignTop)
+            text = QVBoxLayout()
+            text.setSpacing(2)
+            for value, role in ((title, "todoItemTitle"), (detail, "caption")):
+                if value:
+                    widget = label(value, role)
+                    widget.setTextFormat(Qt.PlainText)
+                    widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+                    text.addWidget(widget)
+            line.addLayout(text, 1)
+            if question:
+                go = button("Resolve", lambda _=False, q=question: self.details(q), "link", f"Answer “{title}”")
+                go.setAccessibleName(f"Resolve {title}")
+                line.addWidget(go, 0, Qt.AlignVCenter)
+            self.todo_list.addWidget(row)
+        self.todo_more.setText(f"and {n - len(shown)} more" if n > len(shown) else "")
+        self.todo_more.setVisible(n > len(shown))
+
     def update_actions(self):
         run = self._run(self._shown_id)
         busy = bool(self._active_id)
@@ -889,6 +1028,8 @@ class TasksView(QWidget):
         self.start_btn.setVisible(idle and (sent or status in {"queued", "needs_input", "failed", "cancelled"}))
         self.replace_btn.setVisible(idle and not sent and any(i.kind == "link" for i in run.interventions))
         self.answer_btn.setVisible(idle and any(i.question for i in run.interventions))
+        questions = sum(bool(question) for *_, question in open_items(run)) if run else 0
+        self.answer_btn.setText(f"Answer all {questions}" if questions > 1 else "Answer question")
         self.review_btn.setVisible(ready)
         self.recheck_btn.setVisible(ready)
         teaching = bool(run) and self.service.is_teaching(run.id)
@@ -1237,12 +1378,12 @@ class TasksView(QWidget):
             self.store.save_run(run)
             self.service.close_browser(run.id)
 
-    def details(self):
+    def details(self, focus=""):
         run = self.selected()
         if not run or self._active_id:
             self.notify("Select an application and pause any active one before editing answers.", "warning")
             return
-        if RunDetailsDialog(self.store, run, self).exec() == QDialog.Accepted:
+        if RunDetailsDialog(self.store, run, self, focus=focus or "").exec() == QDialog.Accepted:
             self._start_task(run)
 
     def review(self):

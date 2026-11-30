@@ -68,8 +68,7 @@ QFrame#card {
 
 /* Feedback */
 
-QLabel#messageBar,
-QLabel#callout {
+QLabel#messageBar {
     background: $surface;
     border: 1px solid $border;
     border-left: 1px solid $info;
@@ -79,7 +78,7 @@ QLabel#callout {
 }
 
 QLabel#messageBar[tone="success"] { border-left-color: $success; }
-QLabel#messageBar[tone="warning"], QLabel#callout { border-left-color: $warning; }
+QLabel#messageBar[tone="warning"] { border-left-color: $warning; }
 QLabel#messageBar[tone="danger"] { border-left-color: $danger; }
 
 /* Inputs */
@@ -324,7 +323,13 @@ QLabel[role="sceneCaption"] { background: transparent; color: $panel_muted; font
 QFrame#setupPanel, QFrame#inspector { background: $panel; border: none; border-radius: 14px; }
 QFrame#setupPanel QLabel, QFrame#inspector QLabel { color: $panel_text; }
 QFrame#setupPanel QLabel[role="muted"], QFrame#inspector QLabel[role="muted"], QFrame#inspector QLabel[role="caption"] { color: $panel_muted; }
-QFrame#inspector QLabel#callout { background: $panel_inset; border: 1px solid $panel_line; color: $panel_text; font-size: 15px; font-weight: 600; }
+QFrame#inspector QLabel[role="todoHead"] { font-size: 15px; font-weight: 600; }
+QFrame#inspector QFrame#todoItem { background: $panel_inset; border: 1px solid $panel_line; border-radius: 8px; }
+QFrame#inspector QLabel#todoNumber { border: 1px solid $panel_button; border-radius: 11px; color: $panel_button; font-size: 12px; font-weight: 600; }
+QFrame#inspector QLabel[role="todoItemTitle"] { font-size: 13px; font-weight: 600; }
+QFrame#inspector QPushButton[variant="link"] { background: transparent; border: 1px solid transparent; color: $panel_button; font-weight: 600; padding: 4px 6px; }
+QFrame#inspector QPushButton[variant="link"]:hover { background: $panel_line; }
+QFrame#inspector QPushButton[variant="link"]:focus { border-color: $panel_text; }
 QFrame#inspector QPushButton[variant="primary"] { background: $panel_button; border-color: $panel_button; color: $on_accent; }
 QFrame#inspector QPushButton[variant="primary"]:focus { border: 2px solid $panel_text; }
 QFrame#inspector QPushButton[variant="ghost"], QFrame#setupPanel QPushButton, QFrame#inspector QToolButton { background: $panel_inset; border-color: $panel_line; color: $panel_text; }

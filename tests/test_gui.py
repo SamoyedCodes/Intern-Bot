@@ -554,7 +554,7 @@ def test_desktop_workflow_pauses_asks_and_reaches_review_without_submitting(wind
             if app.activeModalWidget():
                 app.activeModalWidget().reject()
     QTimer.singleShot(50, approve)
-    click('Answer questions')
+    click('Answer question')
     assert not errors, errors
     assert window.store.answers()[0].value is False
     wait_for(lambda: not view.service.busy and view._active_id is None)
@@ -781,6 +781,26 @@ def test_board_fits_supported_windows_and_keeps_secondary_actions_available(wind
     assert not view.tracking.isVisibleTo(view)
     view.tracking_toggle.click()
     assert view.notes.isVisibleTo(view)
+
+
+def test_queue_counts_what_each_application_needs_and_resolve_opens_that_question(window, monkeypatch):
+    view = window.tasks_view
+    view.add_task(ready_run())
+    conflicts = ApplicationRun(job_url=URL, company='Northwind', status='needs_input', interventions=[
+        InterventionRequest(kind='conflict', field_key='a', question='Company', message='Form has another employer'),
+        InterventionRequest(kind='conflict', field_key='b', question='Job title', message='Looks like a company name'),
+        InterventionRequest(kind='answer', field_key='b', question='Job title', message='Asked again')])  # one question, counted once
+    view.add_task(conflicts)
+    rows = {view.table.item(r, 1).text(): (view.table.item(r, 4).text(), view.table.item(r, 5).text()) for r in range(view.table.rowCount())}
+    assert rows == {'Acme': ('1 approval', '6/6'), 'Northwind': ('2 to resolve', '')}
+    assert view.stats.text() == '1 ready to approve · 1 need attention · 3 open items'
+    assert view.todo_title.text() == '2 things need you' and view.answer_btn.text() == 'Answer all 2'
+    opened = []
+    monkeypatch.setattr(tasks_module, 'RunDetailsDialog', lambda store, run, parent, focus='': opened.append(focus) or type('D', (), {'exec': lambda self: QDialog.Rejected})())
+    resolve = [b for b in view.todo.findChildren(QPushButton) if b.text() == 'Resolve']
+    assert len(resolve) == 2
+    resolve[1].click()
+    assert opened == ['Job title']
 
 
 def test_review_wraps_complete_answers_and_keeps_section_names(window):

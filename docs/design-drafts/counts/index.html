@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Count drafts · Intern-Bot</title>
+<style>
+/* Native dark-appearance tokens from gui/theme.py (DARK). Fictional records only. */
+*{box-sizing:border-box;margin:0}
+:root{color-scheme:dark;
+  --bg:#0a0e22;--surface:#121838;--surface2:#1b2250;--text:#eef0fa;--text2:#c3cae6;--text3:#a4acd0;
+  --border:#3a4479;--selection:#2b3570;--accent:#ffb347;--accent-hover:#ffc670;--on-accent:#1d1405;--focus:#ffd596;
+  --ready:#fff;--info:#6fb6ff;--warning:#ffb347;--danger:#ff9a9a;--success:#7ee0a8;--neutral:#8f98c2;
+  --panel:#161d45;--inset:#232c60;--line:#3d4884;--ptext:#eef0fa;--pmuted:#b9c0e0;--sky:#0f1532;
+  --display:Futura,"Avenir Next","Helvetica Neue",sans-serif}
+html,body{background:#05071a;color:var(--text);font:13px/1.4 -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+[hidden]{display:none!important}
+
+/* Draft switcher (not part of the app) */
+.drafts{display:flex;align-items:center;gap:8px;padding:12px 16px;color:var(--text3);font-size:12px}
+.drafts a{color:var(--text2);text-decoration:none;padding:5px 10px;border-radius:7px;border:1px solid var(--border)}
+.drafts a[aria-current]{background:var(--selection);border-color:var(--focus);color:var(--text)}
+.drafts p{margin-left:10px}
+.fit{transform-origin:0 0;width:1440px}
+#top:empty{display:none}
+.win{width:1440px;height:900px;background:var(--bg);display:flex;flex-direction:column;overflow:hidden;border-radius:10px;box-shadow:0 30px 80px -20px #000}
+
+/* Navigation strip */
+.nav{height:44px;flex:none;background:var(--panel);display:flex;align-items:center;gap:6px;padding:0 24px}
+.brand{font:700 21px var(--display);margin-right:22px}
+.nav .dest{padding:5px 11px;border-radius:8px;color:var(--pmuted);font-weight:500}
+.nav .dest.on{background:var(--line);color:var(--ptext)}
+.badge{display:inline-block;min-width:22px;padding:1px 7px;margin-left:6px;border-radius:10px;background:var(--accent);color:var(--on-accent);font-weight:700;font-size:12px;text-align:center}
+.engine{margin-left:auto;display:flex;align-items:center;gap:7px;color:var(--ptext)}
+.dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none;background:var(--c,var(--neutral))}
+.dot.ring{background:transparent;box-shadow:0 0 0 2px var(--c)}
+
+/* Page */
+.page{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px;padding:20px 24px}
+.row{display:flex;align-items:center;gap:8px}
+h1{font:500 30px/1.05 var(--display)}
+.muted{color:var(--text2)}.cap{color:var(--text3);font-size:11px}
+.stats{margin-top:3px;color:var(--text2)}
+.stats b{color:var(--text);font-weight:600}
+.seg{display:flex;gap:2px;padding:3px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
+.seg button{padding:4px 12px;border-radius:6px;font-weight:600;color:var(--text2)}
+.seg button.on{background:var(--selection);color:var(--text)}
+.input{height:28px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text3);padding:5px 8px;display:flex;align-items:center}
+.btn{height:28px;padding:5px 12px;border-radius:6px;border:1px solid var(--border);background:var(--surface);font-weight:600;white-space:nowrap}
+.btn.primary{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+.btn.ghost{border-color:transparent;background:transparent;color:var(--text2)}
+.notice{border:1px solid var(--border);background:var(--surface);border-radius:8px;padding:8px 12px;display:flex;align-items:center;gap:8px}
+.split{flex:1;min-height:0;display:grid;grid-template-columns:1fr 2fr;gap:12px}
+
+/* Sky */
+.sky{position:relative;border-radius:14px;overflow:hidden;background:radial-gradient(70% 60% at 50% 58%,#1d2660,#0f1532 70%);display:flex;flex-direction:column}
+.sky .top{display:flex;justify-content:space-between;padding:16px 16px 0}
+.sky h2{font:500 30px/1 var(--display)}
+.sky .sub{color:var(--pmuted);font-size:12px;margin-top:4px}
+.sky .seg{background:rgba(255,255,255,.05);border-color:var(--line)}
+.sky svg{flex:1;min-height:0;width:100%}
+.sky .caption{display:flex;gap:12px;white-space:nowrap;justify-content:space-between;padding:8px 14px;background:var(--sky);color:var(--pmuted);font-size:12px}
+.olabel{font:600 11px -apple-system,sans-serif;fill:var(--pmuted)}
+.opill{fill:rgba(255,255,255,.1)}
+.osel .olabel{fill:#fff}
+
+/* Right column */
+.side{display:flex;flex-direction:column;gap:10px;min-height:0}
+.queue{display:flex;flex-direction:column;gap:8px;min-height:0}
+.chips{display:flex;gap:6px}
+.chip{padding:3px 9px;border-radius:10px;border:1px solid var(--border);font-size:12px;font-weight:600;color:var(--text2);background:var(--surface)}
+.chip.on{background:var(--selection);border-color:var(--focus);color:var(--text)}
+.chip i{font-style:normal;color:var(--text3);margin-left:4px;font-variant-numeric:tabular-nums}
+.chip.on i{color:var(--text)}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+.tablebox{border:1px solid var(--border);border-radius:10px;background:var(--surface);overflow:hidden;flex:1;min-height:0}
+.tablebox .scroll{height:100%;overflow:auto}
+th{position:sticky;top:0;background:var(--surface);text-align:left;font-size:11px;font-weight:600;color:var(--text2);padding:9px 8px;border-bottom:1px solid var(--border)}
+td{height:40px;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid rgba(58,68,121,.45)}
+tr.sel td{background:var(--selection)}
+tbody tr{cursor:pointer}
+tbody tr:hover td{background:var(--surface2)}
+tbody tr.sel:hover td{background:var(--selection)}
+.cb{width:14px;height:14px;border:1px solid var(--border);border-radius:3px;display:inline-block;vertical-align:middle}
+.st{display:flex;align-items:center;gap:8px}
+.num{font-variant-numeric:tabular-nums}
+.todo{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:10px;font-size:12px;font-weight:600;background:var(--surface2);color:var(--text2)}
+.todo.you{background:rgba(255,179,71,.14);color:var(--warning)}
+.todo b{font-variant-numeric:tabular-nums}
+.bar{height:4px;border-radius:2px;background:var(--surface2);overflow:hidden;width:58px;display:inline-block;vertical-align:middle}
+.bar span{display:block;height:100%;background:var(--c,var(--text2))}
+.fields{display:flex;align-items:center;gap:8px;color:var(--text2)}
+
+/* Inspector */
+.insp{flex:1;min-height:0;background:var(--panel);border-radius:14px;padding:16px 18px 14px;color:var(--ptext);display:flex;flex-direction:column;gap:9px;overflow:auto}
+.insp>*{flex:none}
+.insp h3{font:500 25px/1.05 var(--display)}
+.insp .muted{color:var(--pmuted)}
+.callout{background:var(--inset);border:1px solid var(--line);border-radius:8px;padding:10px 14px;font-size:15px;font-weight:600}
+.insp .btn:not(.primary){background:var(--inset);border-color:var(--line);color:var(--ptext)}
+.pbar{height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.pbar span{display:block;height:100%;background:var(--ptext)}
+.tally{display:flex;gap:14px;font-size:11px;color:var(--pmuted)}
+.tally b{color:var(--ptext);font-weight:600}
+.disc{color:var(--pmuted);font-weight:600}
+.events{font-size:11px;color:var(--pmuted)}
+
+/* Draft A: tally tiles */
+.tiles{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+.tile{text-align:left;padding:8px 11px 9px;border-radius:10px;border:1px solid var(--border);background:var(--surface)}
+.tile.on{background:var(--selection);border-color:var(--focus)}
+.tile .k{white-space:nowrap;font-size:11px;font-weight:600;color:var(--text2);display:flex;align-items:center;gap:6px}
+.tile .v{font:500 24px/1.15 var(--display);font-variant-numeric:tabular-nums;margin-top:2px}
+.tile .s{font-size:11px;color:var(--text3)}
+.tile.you .s{color:var(--warning)}
+
+/* Draft B: checklist */
+.checklist{display:grid;gap:6px}
+.item{display:grid;grid-template-columns:20px 1fr auto;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:var(--inset);border:1px solid var(--line)}
+.item .n{width:20px;height:20px;border-radius:50%;box-shadow:0 0 0 1.5px var(--accent);color:var(--accent);display:grid;place-items:center;font-size:11px;font-weight:700}
+.item small{display:block;color:var(--pmuted);font-size:11px}
+.item .go{font-size:12px;font-weight:600;color:var(--focus)}
+.listhead{display:flex;justify-content:space-between;align-items:baseline}
+.listhead b{font-size:15px}
+
+/* Draft C: pipeline ribbon */
+.ribbon{display:flex;gap:3px;height:52px}
+.seg2{position:relative;border-radius:8px;border:1px solid var(--border);background:var(--surface);padding:6px 10px;text-align:left;min-width:74px;overflow:hidden}
+.seg2.on{background:var(--selection);border-color:var(--focus)}
+.seg2.empty{flex:0 0 74px;opacity:.6}
+.seg2 .k{font-size:11px;font-weight:600;color:var(--text2)}
+.seg2 .v{font:500 20px/1.1 var(--display);font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:8px}
+.seg2 .v small{font:600 11px -apple-system,sans-serif;color:var(--text3)}
+.seg2 .v small.you{color:var(--warning)}
+.seg2 .fillbar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--c)}
+.weekly{display:flex;gap:16px;color:var(--text2);font-size:12px}
+.weekly b{color:var(--text);font-weight:600}
+.stepper{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--pmuted)}
+.stepper .pips{display:flex;gap:4px}
+.stepper .pips i{width:18px;height:4px;border-radius:2px;background:var(--line)}
+.stepper .pips i.done{background:var(--ptext)}
+.stepper .pips i.cur{background:var(--accent)}
+.stepper .nav2{margin-left:auto;display:flex;gap:4px}
+.stepper .nav2 button{width:24px;height:22px;border-radius:5px;background:var(--inset);border:1px solid var(--line);color:var(--ptext)}
+</style>
+</head>
+<body>
+<nav class="drafts" aria-label="Drafts">
+  <strong style="color:var(--text)">Count drafts</strong>
+  <a href="?d=a">A · Tally tiles</a><a href="?d=b">B · Counts in the queue</a><a href="?d=c">C · Pipeline ribbon</a>
+  <p id="note"></p>
+</nav>
+<div class="fit" id="fit"><div class="win">
+  <header class="nav">
+    <span class="brand">Intern-Bot</span>
+    <span class="dest on">Applications<span class="badge">4</span></span>
+    <span class="dest">Profile</span><span class="dest">Answers</span><span class="dest">Settings</span><span class="dest">Scout</span>
+    <span class="engine"><span class="dot" style="--c:var(--info)"></span><span id="engine"></span></span>
+  </header>
+  <main class="page">
+    <div class="row" style="align-items:flex-start">
+      <div style="flex:1"><h1>Applications</h1><div class="stats" id="stats"></div></div>
+      <div class="seg"><button class="on">Orbit</button><button>Bar field</button><button>List</button></div>
+      <span class="input" style="width:190px;margin-left:6px">Search applications</span>
+      <button class="btn" id="runq"></button><button class="btn">···</button>
+    </div>
+    <div>
+      <div class="row"><span class="input" style="flex:1">Paste a job link and press Enter</span><button class="btn primary">Prepare application</button><button class="btn">Options…</button></div>
+      <div class="cap" style="margin-top:4px">Using profile: Default · Review each application before sending</div>
+    </div>
+    <div id="top"></div>
+    <div class="split">
+      <section class="sky" aria-label="Orbit chart">
+        <div class="top"><div><h2 id="orbitTitle">Verify</h2><div class="sub" id="orbitSub"></div></div>
+          <div class="seg" style="height:30px"><button class="on">3D</button><button>Top</button><button>Side</button></div></div>
+        <svg viewBox="0 0 460 520" id="chart" role="img" aria-label="Applications by stage"></svg>
+        <div class="caption"><span id="skycap"></span><span>Drag or use ← → to turn</span></div>
+      </section>
+      <section class="side">
+        <div class="queue" id="queue" style="height:300px">
+          <div id="filters"></div>
+          <div class="tablebox"><div class="scroll"><table><colgroup id="cols"></colgroup><thead><tr id="head"></tr></thead><tbody id="rows"></tbody></table></div></div>
+        </div>
+        <div class="insp" id="insp"></div>
+      </section>
+    </div>
+  </main>
+</div></div>
+<script>
+const D = ({a:1,b:1,c:1})[new URLSearchParams(location.search).get('d')] ? new URLSearchParams(location.search).get('d') : 'a';
+document.querySelector(`.drafts a[href="?d=${D}"]`).setAttribute('aria-current','page');
+document.getElementById('note').textContent = {
+  a:'Six tiles replace the filter chips: each shows a count and the reason behind it, and clicking one filters the queue. A To do column counts what each application needs.',
+  b:'Chips stay. The queue counts open items and filled fields for each row, and the inspector lists every item that needs you, numbered.',
+  c:'A ribbon counts applications at each stage and filters the queue and the chart. Weekly totals sit under it, and the inspector steps through open items one at a time.'}[D];
+
+// Fictional applications. Every number comes from data a run already has: interventions, fields, pipeline, submitted_at.
+const T = {warning:'var(--warning)',ready:'var(--ready)',danger:'var(--danger)',info:'var(--info)',neutral:'var(--neutral)',success:'var(--success)'};
+const R = [
+  {co:'Northwind Labs',role:'Data Analyst Intern (Jan to May 2027)',st:'Needs your answer',tone:'warning',g:'Needs you',stage:'Verify',todo:3,todoText:'to resolve',next:'Resolve 3 values that conflict with the profile',f:[36,39],v:34,blank:2,up:'1 min ago',site:'Workday',
+   items:[['Transcript','Form has Singapore Polytechnic · profile has none'],['Company','Form has ANOR Technologies · profile has a different employer'],['Job title','Form has ANOR Technologies · looks like a company name']]},
+  {co:'Lumen Analytics',role:'Product Manager Intern',st:'Needs your answer',tone:'warning',g:'Needs you',stage:'Verify',todo:1,todoText:'question',next:'Answer: When can you start?',f:[41,42],v:41,blank:0,up:'4 min ago',site:'Greenhouse',items:[['When can you start?','Required · date']]},
+  {co:'Kestrel Bank',role:'Credit Risk Data Science Intern',st:'Ready to approve',tone:'ready',ring:1,g:'Needs you',stage:'Verify',todo:1,todoText:'approval',next:'Review what was filled, then send',f:[52,52],v:52,blank:0,up:'12 min ago',site:'SuccessFactors',items:[['Approve and send','52 fields checked']]},
+  {co:'Fernhill Studio',role:'Business Intelligence Intern',st:'Failed',tone:'danger',g:'Needs you',stage:'Fill',todo:1,todoText:'retry',next:'Sign in again, then retry',f:[12,30],v:12,blank:0,up:'1 h ago',site:'Ashby',items:[['Sign in again','The saved sign-in expired on step 2']]},
+  {co:'Orchid Health',role:'Software Engineering Intern',st:'Preparing…',tone:'info',g:'In progress',stage:'Fill',todo:0,next:'Filling step 2 of 5',f:[18,40],v:18,blank:0,up:'Just now',site:'Workday'},
+  {co:'Tidewater Logistics',role:'Operations Intern',st:'Queued',tone:'neutral',g:'In progress',stage:'Intake',todo:0,next:'Starts after Orchid Health',f:[0,0],up:'20 min ago',site:'Lever'},
+  {co:'Quarry & Pine',role:'Marketing Intern',st:'Interviewing',tone:'success',g:'Applied',stage:'Applied',todo:0,next:'Interview Tue 3 Dec (your note)',up:'2 d ago',week:1},
+  {co:'Bluebell Robotics',role:'Hardware Intern',st:'Screen',tone:'success',g:'Applied',stage:'Applied',todo:0,next:'Phone screen booked',up:'3 d ago',week:1},
+  {co:'Saltmarsh Energy',role:'Data Intern',st:'Applied',tone:'success',g:'Applied',stage:'Applied',todo:0,next:'Receipt checked',up:'4 d ago',week:1},
+  {co:'Copperleaf Media',role:'Content Intern',st:'Applied',tone:'success',g:'Applied',stage:'Applied',todo:0,next:'Receipt checked',up:'9 d ago'},
+  {co:'Ashgrove Capital',role:'Research Intern',st:'Applied',tone:'success',g:'Applied',stage:'Applied',todo:0,next:'Receipt checked',up:'12 d ago'},
+  {co:'Wren Analytics',role:'Machine Learning Intern',st:'Submitted by you',tone:'success',g:'Applied',stage:'Applied',todo:0,next:'You recorded the confirmation',up:'2 w ago'},
+  {co:'Pebble Finance',role:'Audit Intern',st:'Rejected',tone:'neutral',g:'Closed',stage:'Closed',todo:0,next:'—',up:'3 w ago'},
+  {co:'Moorland Systems',role:'IT Intern',st:'Rejected',tone:'neutral',g:'Closed',stage:'Closed',todo:0,next:'—',up:'3 w ago'},
+  {co:'Larkspur Labs',role:'Biotech Intern',st:'Rejected',tone:'neutral',g:'Closed',stage:'Closed',todo:0,next:'—',up:'4 w ago'},
+  {co:'Glasshouse Games',role:'Game Design Intern',st:'Cancelled',tone:'neutral',g:'Closed',stage:'Closed',todo:0,next:'—',up:'1 mo ago'},
+];
+const count = fn => R.filter(fn).length;
+const sum = (fn, k) => R.filter(fn).reduce((a, r) => a + (r[k] || 0), 0);
+const you = r => r.g === 'Needs you';
+const S = {filter: D === 'c' ? 'All' : 'Needs you', stage: null, sel: 0, item: 0};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const dot = r => `<span class="dot${r.ring ? ' ring' : ''}" style="--c:${T[r.tone]}"></span>`;
+
+// Header line and run queue: counts are always written out with their noun.
+document.getElementById('engine').textContent = 'Filling Orchid Health';
+document.getElementById('runq').textContent = `Run queue (${count(r => r.st === 'Queued')})`;
+const items = sum(you, 'todo'), week = count(r => r.week);
+document.getElementById('stats').innerHTML = D === 'c'
+  ? `<b>${R.length}</b> applications · <b>${count(you)}</b> need you · <b>${count(r => r.g === 'In progress')}</b> in progress · <b>${count(r => r.g === 'Applied')}</b> applied`
+  : `<b>${count(r => r.st === 'Ready to approve')}</b> ready to approve · <b>${count(you) - 1}</b> need attention · <b>${items}</b> open items · <b>${week}</b> sent this week`;
+
+// Above the split: draft C's pipeline ribbon and weekly totals, otherwise the notice bar.
+const STAGES = ['Intake','Fill','Verify','Dispatch','Applied','Closed'];
+const topEl = document.getElementById('top');
+if (D === 'c') {
+  const segs = STAGES.map(s => {
+    const n = count(r => r.stage === s), y = count(r => r.stage === s && you(r));
+    const sub = s === 'Applied' ? `${count(r => r.st === 'Interviewing')} interviewing · ${count(r => r.st === 'Screen')} screen`
+      : s === 'Closed' ? `${count(r => r.st === 'Rejected')} rejected` : y ? `${y} need you` : n ? (s === 'Fill' ? '1 filling now' : '1 queued') : '';
+    const c = y ? 'var(--warning)' : s === 'Applied' ? 'var(--success)' : s === 'Closed' ? 'var(--neutral)' : 'var(--info)';
+    return `<button class="seg2${n ? '' : ' empty'}" data-stage="${s}" style="flex:${n || 0} 1 0;--c:${c}" aria-pressed="false">
+      <div class="k">${s}</div><div class="v">${n}${sub ? `<small class="${y ? 'you' : ''}">${sub}</small>` : ''}</div>${n ? '<span class="fillbar"></span>' : ''}</button>`;
+  }).join('');
+  topEl.innerHTML = `<div class="ribbon" role="group" aria-label="Applications by stage">${segs}</div>
+    <div class="weekly" style="margin-top:6px"><span><b>${week}</b> sent this week</span><span><b>2</b> added today</span><span><b>${items}</b> open items across ${count(you)} applications</span><span><b>1</b> interview this week</span></div>`;
+  topEl.querySelectorAll('.seg2').forEach(b => b.onclick = () => { S.stage = S.stage === b.dataset.stage ? null : b.dataset.stage; S.filter = 'All'; render(); });
+}
+
+// Filters: draft A uses tiles, B and C use the existing chips with counts.
+const GROUPS = ['All','Needs you','In progress','Applied','Closed'];
+const SUBS = {
+  'All': `${count(r => r.stage !== 'Closed')} open`,
+  'Needs you': `${items} open items`,
+  'In progress': `${count(r => r.st === 'Queued')} queued · 1 filling`,
+  'Applied': `${week} this week`,
+  'Closed': `${count(r => r.st === 'Rejected')} rejected`,
+  'Ready': `${count(r => r.st === 'Ready to approve')} to send`};
+function filters() {
+  const f = document.getElementById('filters');
+  if (D === 'a') {
+    const tiles = [['All','All'],['Needs you','Needs you'],['Ready','To approve'],['In progress','In progress'],['Applied','Applied'],['Closed','Closed']];
+    f.innerHTML = `<div class="tiles" role="group" aria-label="Filter applications">${tiles.map(([key, name]) => {
+      const n = key === 'All' ? R.length : key === 'Ready' ? count(r => r.st === 'Ready to approve') : count(r => r.g === key);
+      const d = key === 'Needs you' ? '<span class="dot" style="--c:var(--warning)"></span>' : key === 'Ready' ? '<span class="dot ring" style="--c:var(--ready)"></span>' : '';
+      return `<button class="tile${S.filter === key ? ' on' : ''}${key === 'Needs you' ? ' you' : ''}" data-f="${key}" aria-pressed="${S.filter === key}">
+        <div class="k">${d}${name}</div><div class="v">${n}</div><div class="s">${SUBS[key]}</div></button>`;}).join('')}</div>`;
+    document.getElementById('queue').style.height = '330px';
+  } else {
+    f.innerHTML = `<div class="chips" role="group" aria-label="Filter applications">${GROUPS.map(g =>
+      `<button class="chip${S.filter === g && !S.stage ? ' on' : ''}" data-f="${g}">${g}<i>${g === 'All' ? R.length : count(r => r.g === g)}</i></button>`).join('')}
+      ${S.stage ? `<span class="cap" style="margin-left:auto;align-self:center">Showing the ${S.stage} stage · <button style="color:var(--focus);font-size:11px" id="clr">Show all</button></span>` : ''}</div>`;
+    const clr = document.getElementById('clr'); if (clr) clr.onclick = () => { S.stage = null; render(); };
+  }
+  f.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { S.filter = b.dataset.f; S.stage = null; render(); });
+}
+
+// Queue table
+const COLS = {
+  a: [['',36],['Company',128],['Role',150],['Status',160],['To do',122],['Next step',],['Updated',78]],
+  b: [['',36],['Company',128],['Role',160],['Status',160],['To do',112],['Fields',112],['Updated',78]],
+  c: [['',36],['Company',134],['Role',164],['Status',166],['Next step',],['Updated',80]]}[D];
+document.getElementById('cols').innerHTML = COLS.map(([, w]) => `<col${w ? ` style="width:${w}px"` : ''}>`).join('');
+document.getElementById('head').innerHTML = COLS.map(([n]) => `<th>${n === '' ? '<span class="cb"></span>' : n}</th>`).join('');
+const todoCell = r => r.todo ? `<span class="todo you"><b>${r.todo}</b> ${r.todoText}</span>` : '<span class="cap">—</span>';
+const fieldCell = r => r.f && r.f[1] ? `<span class="fields num"><span class="bar" style="--c:${r.f[0] === r.f[1] ? 'var(--success)' : 'var(--text2)'}"><span style="width:${100 * r.f[0] / r.f[1]}%"></span></span>${r.f[0]}/${r.f[1]}</span>` : '<span class="cap">—</span>';
+const CELL = {'': () => '<span class="cb"></span>', Company: r => esc(r.co), Role: r => esc(r.role), Status: r => `<span class="st">${dot(r)}${esc(r.st)}</span>`,
+  'To do': todoCell, Fields: fieldCell, 'Next step': r => `<span class="muted">${esc(r.next)}</span>`, Updated: r => `<span class="muted">${r.up}</span>`};
+function visible() {
+  return R.map((r, i) => [r, i]).filter(([r]) => S.stage ? r.stage === S.stage
+    : S.filter === 'All' ? true : S.filter === 'Ready' ? r.st === 'Ready to approve' : r.g === S.filter);
+}
+function rows() {
+  const v = visible();
+  if (!v.some(([, i]) => i === S.sel) && v.length) { S.sel = v[0][1]; S.item = 0; }
+  document.getElementById('rows').innerHTML = v.map(([r, i]) =>
+    `<tr class="${i === S.sel ? 'sel' : ''}" data-i="${i}" tabindex="0">${COLS.map(([n]) => `<td>${CELL[n](r)}</td>`).join('')}</tr>`).join('');
+  document.querySelectorAll('#rows tr').forEach(tr => tr.onclick = tr.onkeydown = e => {
+    if (e.type === 'keydown' && e.key !== 'Enter') return; S.sel = +tr.dataset.i; S.item = 0; render(); });
+}
+
+// Inspector
+function inspector() {
+  const r = R[S.sel], el = document.getElementById('insp');
+  const head = `<div><h3>${esc(r.co)}</h3><div class="muted" style="margin-top:3px">${esc(r.role)}</div></div>
+    <div class="row" style="gap:7px">${dot(r)}${esc(r.st)}<span class="muted" style="margin-left:8px">${r.site || ''}</span></div>`;
+  const progress = r.f && r.f[1] ? `<div class="pbar"><span style="width:${100 * r.f[0] / r.f[1]}%"></span></div>
+    <div class="tally"><span><b>${r.f[0]} of ${r.f[1]}</b> fields filled</span><span><b>${r.v}</b> verified</span>${r.blank ? `<span><b>${r.blank}</b> optional left blank</span>` : ''}${r.todo && r.items ? `<span style="color:var(--accent)"><b style="color:var(--accent)">${r.todo}</b> need you</span>` : ''}</div>` : '';
+  const tail = `<div class="disc">› Tracking and notes</div><div class="events">1 min ago · needs input<br>1 min ago · Existing browser value conflicts with the profile. Resolve it before resuming.</div>`;
+  const verb = r.st === 'Ready to approve' ? 'Review application' : r.st === 'Failed' ? 'Retry' : r.todo ? 'Answer questions' : 'Pause';
+  let body;
+  if (D === 'b' && r.items) {
+    body = `<div class="listhead"><b>${r.items.length} ${r.items.length === 1 ? 'thing needs' : 'things need'} you</b><span class="cap" style="color:var(--pmuted)">Resolve in any order</span></div>
+      <div class="checklist">${r.items.map(([t, s], i) => `<div class="item"><span class="n">${i + 1}</span><div>${esc(t)}<small>${esc(s)}</small></div><button class="go">Resolve</button></div>`).join('')}</div>
+      <div class="row"><button class="btn primary">${r.items.length > 1 ? `Resolve all ${r.items.length}` : verb}</button><span style="flex:1"></span><button class="btn">···</button></div>`;
+  } else if (D === 'c' && r.items) {
+    const it = r.items[S.item];
+    body = `<div class="stepper"><span>Item <b style="color:var(--ptext)">${S.item + 1} of ${r.items.length}</b></span>
+        <span class="pips">${r.items.map((_, i) => `<i class="${i < S.item ? 'done' : i === S.item ? 'cur' : ''}"></i>`).join('')}</span>
+        <span class="nav2"><button aria-label="Previous item" id="prev">‹</button><button aria-label="Next item" id="next">›</button></span></div>
+      <div class="callout">${esc(it[0])}<div style="font-size:12px;font-weight:400;color:var(--pmuted);margin-top:3px">${esc(it[1])}</div></div>
+      <div class="row"><button class="btn primary">${r.st === 'Ready to approve' ? 'Review application' : r.st === 'Failed' ? 'Retry' : 'Resolve this item'}</button><span style="flex:1"></span><button class="btn">···</button></div>`;
+  } else {
+    body = (r.items ? `<div class="callout">${r.items.map(([t]) => esc(t)).join('<br>')}</div>` : '') +
+      `<div class="row"><button class="btn primary">${verb}</button><span style="flex:1"></span><button class="btn">···</button></div>`;
+  }
+  el.innerHTML = head + body + progress + tail;
+  const step = d => { S.item = (S.item + d + r.items.length) % r.items.length; inspector(); };
+  const p = document.getElementById('prev'); if (p) { p.onclick = () => step(-1); document.getElementById('next').onclick = () => step(1); }
+}
+
+// Orbit chart: a static stand-in for the 3D scene, with a count on every orbit.
+function chart() {
+  const cx = 230, cy = 262, k = .6, rings = {Intake:206, Fill:166, Verify:126, Dispatch:86, Applied:50};
+  const r = R[S.sel], selStage = r.stage, focus = S.stage;
+  let svg = `<defs><radialGradient id="sun"><stop offset="0" stop-color="#fff6d6"/><stop offset=".55" stop-color="#ffd58a"/><stop offset="1" stop-color="#ffb347" stop-opacity="0"/></radialGradient></defs>`;
+  svg += `<ellipse cx="${cx}" cy="${cy}" rx="222" ry="${222 * k}" fill="rgba(40,52,120,.35)" stroke="rgba(255,255,255,.18)" stroke-dasharray="2 4"/>`;
+  for (const [s, rad] of Object.entries(rings)) {
+    const lit = s === (focus || selStage);
+    svg += `<ellipse cx="${cx}" cy="${cy}" rx="${rad}" ry="${rad * k}" fill="none" stroke="rgba(255,255,255,${lit ? .95 : .35})" stroke-width="${lit ? 1.4 : 1}"/>`;
+  }
+  svg += `<circle cx="${cx}" cy="${cy}" r="34" fill="url(#sun)"/><circle cx="${cx}" cy="${cy}" r="15" fill="#fff1c9"/>`;
+  // planets
+  const angle = {}; R.forEach((p, i) => {
+    if (p.stage === 'Closed') return;
+    const a = (angle[p.stage] = (angle[p.stage] ?? (p.stage === 'Applied' ? 200 : 150)) + (p.stage === 'Applied' ? 52 : 68)) * Math.PI / 180;
+    const rad = rings[p.stage], x = cx + rad * Math.cos(a), y = cy + rad * k * Math.sin(a), dim = focus && p.stage !== focus;
+    const col = {warning:'#ffb347',ready:'#ffffff',danger:'#ff9a9a',info:'#6fb6ff',neutral:'#8f98c2',success:'#7ee0a8'}[p.tone];
+    const size = you(p) ? 7 : p.st === 'Preparing…' ? 6.5 : 5;
+    svg += `<g opacity="${dim ? .3 : 1}">`;
+    if (p.tone === 'warning') svg += `<ellipse cx="${x}" cy="${y}" rx="${size + 5}" ry="${(size + 5) * .38}" fill="none" stroke="#ffb347" stroke-width="1.5" transform="rotate(-18 ${x} ${y})"/>`;
+    if (p.ring) svg += `<ellipse cx="${x}" cy="${y}" rx="${size + 5}" ry="${(size + 5) * .4}" fill="none" stroke="#fff" stroke-width="1.5"/>`;
+    svg += `<circle cx="${x}" cy="${y}" r="${size * (i === S.sel ? 1.3 : 1)}" fill="${col}"/>`;
+    if (i === S.sel) { const s = 14; svg += `<path d="M${x-s} ${y-s+5}v-5h5M${x+s-5} ${y-s}h5v5M${x+s} ${y+s-5}v5h-5M${x-s+5} ${y+s}h-5v-5" fill="none" stroke="#eef0fa" stroke-width="1.3"/>
+      <g transform="translate(${x + 18} ${y - 34})"><rect width="128" height="34" rx="8" fill="#161d45" stroke="#3d4884"/><text x="10" y="14" fill="#eef0fa" font-size="12" font-weight="600">${esc(p.co)}</text>
+      <circle cx="13" cy="25" r="3" fill="${col}"/><text x="21" y="28" fill="#b9c0e0" font-size="10">${esc(p.st)}</text></g>`; }
+    svg += `</g>`;
+  });
+  // Orbit labels with counts: a staircase down the front right, Applied below the sun. Each sits on its own backdrop.
+  for (const [s, rad] of Object.entries(rings)) {
+    const n = count(p => p.stage === s), y2 = count(p => p.stage === s && you(p));
+    const need = D !== 'a' && y2 ? `${y2} need you` : '', lw = s.length * 6.6, w = 8 + lw + 4 + 14 + (need ? 6 + need.length * 5.4 : 0) + 8;
+    const [x, y] = s === 'Applied' ? [cx - 10 - w, cy + rad * k + 22] : [cx + rad * Math.cos(1.01) + 6, cy + rad * k * Math.sin(1.01) + 2];
+    svg += `<g class="${s === (focus || selStage) ? 'osel' : ''}" transform="translate(${x} ${y})">
+      <rect y="-9" width="${w}" height="18" rx="9" fill="rgba(13,18,46,.9)" stroke="rgba(255,255,255,.14)"/>
+      <text class="olabel" x="8" y="4">${s}</text>
+      <rect class="opill" x="${12 + lw}" y="-6" width="14" height="12" rx="6"/><text class="olabel" x="${19 + lw}" y="4" text-anchor="middle">${n}</text>
+      ${need ? `<text x="${32 + lw}" y="4" font-size="10" font-weight="600" fill="#ffb347">${need}</text>` : ''}</g>`;
+  }
+  svg += `<text class="olabel" x="${cx + 110}" y="${cy + 222 * k + 16}">Closed rim · ${count(p => p.stage === 'Closed')}</text>`;
+  document.getElementById('chart').innerHTML = svg;
+  const st = focus || selStage, idx = ['Intake','Fill','Verify','Dispatch'].indexOf(st);
+  document.getElementById('orbitTitle').textContent = st;
+  document.getElementById('orbitSub').textContent = (idx >= 0 ? `Orbit ${idx + 1} of 4 · ` : '') + (focus ? `${count(p => p.stage === st)} applications` : r.st);
+  document.getElementById('skycap').textContent = `${st} · ${r.co} · ${r.st}`;
+}
+
+function render() {
+  filters(); rows(); inspector(); chart();
+  document.querySelectorAll('.seg2').forEach(b => { const on = b.dataset.stage === S.stage; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
+render();
+const fit = () => { const s = Math.min(1, (innerWidth - 32) / 1440); const el = document.getElementById('fit'); el.style.transform = `scale(${s})`; el.style.marginLeft = '16px'; el.style.height = 900 * s + 'px'; };
+addEventListener('resize', fit); fit();
+</script>
+</body>
+</html>

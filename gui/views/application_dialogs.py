@@ -3,7 +3,7 @@ import json
 import re
 from difflib import SequenceMatcher
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QCompleter, QDialog, QDialogButtonBox, QFileDialog, QFrame, QHBoxLayout, QHeaderView, QLineEdit,
     QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit, QScrollArea, QSizePolicy, QStackedWidget, QTableWidget, QTableWidgetItem, QTabWidget,
@@ -475,7 +475,8 @@ class QuestionCard(QFrame):
 class RunDetailsDialog(QDialog):
     """Every question an application is blocked on, in one scrolling form; saving them resumes it."""
 
-    def __init__(self, store, run, parent=None):
+    def __init__(self, store, run, parent=None, focus=""):
+        """focus: a question to scroll to, when you chose Resolve beside it."""
         super().__init__(parent)
         self.store, self.run = store, run
         name = run.company or site_key(run.job_url)
@@ -529,6 +530,9 @@ class RunDetailsDialog(QDialog):
         # With no horizontal scrollbar, a viewport narrower than the cards clips their right edge (wording, combo arrows); stop the dialog shrinking there.
         self.scroll.setMinimumWidth(cards.minimumSizeHint().width() + self.scroll.verticalScrollBar().sizeHint().width())
         layout.addWidget(self.scroll, 1)
+        target = next((c for c in self.cards if focus and c.question in (focus, focus.rsplit(" — ", 1)[0])), None)
+        if target:
+            QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(target))
         self.notice = MessageBar()
         layout.addWidget(self.notice)
 

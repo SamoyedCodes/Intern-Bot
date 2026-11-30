@@ -694,9 +694,9 @@
         "displayName": "Section",
         "purpose": "Form section or compact dialog title."
       },
-      "callout": {
-        "displayName": "Callout",
-        "purpose": "Question that needs action."
+      "checklist": {
+        "displayName": "Checklist",
+        "purpose": "Inspector heading over the numbered items that need action."
       },
       "body": {
         "displayName": "Body",

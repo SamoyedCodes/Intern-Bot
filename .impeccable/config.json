@@ -8,6 +8,15 @@
         "value": "helvetica neue",
         "createdAt": "2026-11-14T09:17:57.255Z",
         "reason": "Claude: only a fallback after -apple-system in the macOS system font stack; DESIGN.md body text uses the platform face"
+      },
+      {
+        "rule": "tiny-text",
+        "value": "*",
+        "files": [
+          "docs/design-drafts/counts/index.html"
+        ],
+        "createdAt": "2026-11-29T11:08:12.419Z",
+        "reason": "DESIGN.md typography: native caption and table headings are 11 px; draft mirrors the Qt app"
       }
     ]
   }

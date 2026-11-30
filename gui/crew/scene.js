@@ -220,8 +220,9 @@ function makeCrewScene(host, selectJob, inspectStation) {
     });
     [...stationTags, coreTag, rimTag].forEach((l, i) => {
       const was = l.el.querySelector('i')?.textContent,
-        n = String(buckets[i].length);
-      l.el.innerHTML = `<b>${ORBITS[i]}</b><i>${n}</i>`;
+        n = String(buckets[i].length),
+        you = i < 4 ? buckets[i].filter((row) => row.group === 'Needs you').length : 0;
+      l.el.innerHTML = `<b>${ORBITS[i]}</b><i>${n}</i>` + (you ? `<em>${you} need${you === 1 ? 's' : ''} you</em>` : '');
       // A count that changed blinks once.
       if (live && was != null && was !== n) l.el.querySelector('i').animate([{ background: 'rgba(255,255,255,.55)', transform: 'scale(1.25)' }, {}], { duration: 500, easing: EASE });
     });

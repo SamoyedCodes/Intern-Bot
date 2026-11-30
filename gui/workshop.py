@@ -125,8 +125,11 @@ class StillScene(QWidget):
                     p.setPen(QPen(QColor(CHALK), 1.5))
                     p.drawEllipse(spot, size + 5, size + 5)
             if lane < 4:
+                you = sum(row["group"] == "Needs you" for row in members)
+                text = f"{STATIONS[lane]} {len(members)}" + (f" · {you} need{'s' if you == 1 else ''} you" if you else "")
+                spot = centre + QPointF(radius * unit * .72 + 4, radius * unit * .7)
                 p.setPen(QColor("#c3cae6"))
-                p.drawText(centre + QPointF(radius * unit * .72 + 4, radius * unit * .7), f"{STATIONS[lane]} {len(members)}")
+                p.drawText(QPointF(min(spot.x(), self.width() - p.fontMetrics().horizontalAdvance(text) - 8), spot.y()), text)
         p.setPen(Qt.NoPen)
         p.setBrush(QColor("#ffd596"))
         p.drawEllipse(centre, .8 * unit, .8 * unit)
