@@ -4,7 +4,8 @@
     "name": "Monee",
     "pattern": [
       "^https://careers\\.monee\\.com/(job-detail|apply)\\?"
-    ]
+    ],
+    "receipt": "Application Submitted Successfully!"
   },
   {
     "id": "internsg",
