@@ -69,6 +69,36 @@ async def test_a_careers_gov_sign_in_is_shared_with_the_next_runs_browser(tmp_pa
         await first.stop()
 
 
+async def test_a_talentconnect_sign_in_token_seeds_each_new_runs_browser_once(tmp_path):
+    # Its NUS sign-in (with MFA) leaves a token in localStorage, not a cookie.
+    origin = 'https://nus-talentconnect.app.kinobi.asia'
+    first = AsyncPlaywrightManager(user_data_dir=str(tmp_path / 'run-a'))
+    second = AsyncPlaywrightManager(user_data_dir=str(tmp_path / 'run-b'))
+    try:
+        context = await first.start()
+        await context.route('**/*', lambda route: route.fulfill(body='<p>TalentConnect</p>', content_type='text/html'))
+        page = await context.new_page()
+        await page.goto(origin + '/jobs')
+        await page.evaluate("localStorage.setItem('access_tokens', 'fixture-token'); localStorage.setItem('locale', 'en')")
+        await first.stop()
+        saved = json.loads((tmp_path / 'shared-session-storage.json').read_text())
+        assert {i['name'] for i in saved[origin]} == {'access_tokens', 'locale'}
+        context = await second.start()
+        await context.route('**/*', lambda route: route.fulfill(body='<p>TalentConnect</p>', content_type='text/html'))
+        page = await context.new_page()
+        await page.goto(origin + '/jobs/1')
+        assert await page.evaluate("localStorage.getItem('access_tokens')") == 'fixture-token'
+        await page.evaluate("localStorage.removeItem('access_tokens')")  # Signed out in this run's browser:
+        await page.reload()
+        assert await page.evaluate("localStorage.getItem('access_tokens')") is None  # the old token isn't put back.
+        await page.goto('https://employer.test/')
+        assert await page.evaluate('localStorage.length') == 0  # Other sites get nothing.
+    finally:
+        await second.stop()
+        await first.stop()
+    assert 'intern-bot-seeded' not in (tmp_path / 'shared-session-storage.json').read_text()
+
+
 LISTING = 'https://careers.acme.test/jobs/42'
 APPLY = 'https://boards.greenhouse.io/acme/jobs/1'
 

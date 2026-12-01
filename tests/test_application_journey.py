@@ -307,3 +307,75 @@ async def test_a_careers_gov_listing_signs_in_with_the_saved_login_and_its_authe
     run.approved_review = review_values(run)
     await ApplicationEngine(store).start(run, profile_for('careersgov'), bridge)
     assert run.submission_confirmed and run.pipeline == 'applied'
+
+
+TALENTCONNECT = 'https://nus-talentconnect.app.kinobi.asia/jobs/1795745948358-data-intern-acme-sg'
+# Signed out, the posting gives way to the board's landing page a moment after loading (seen live).
+LANDING = "<script>setTimeout(() => history.replaceState(null, '', '/nus-talentconnect'), 300)</script>"
+POSTING = '<h1>Data Intern</h1><button data-tour="jobs.job-detail.save-button">Save</button>'
+NUS_SIGN_IN = 'https://vafs.u.nus.edu/adfs/ls?SAMLRequest=fixture'
+TALENTCONNECT_SAML = 'https://nus-talentconnect.server.kinobi.asia/api/auth/saml/callback'
+
+
+async def open_talentconnect(context, store, monkeypatch, record, body):
+    """Opens the job with `body(request)` answering every page."""
+    monkeypatch.setattr('core.automation.service.talentconnect_job', lambda match: [(match.string, record)])
+    async def serve(route):
+        await route.fulfill(body=body(route.request), content_type='text/html')
+    await context.route('**/*', serve)
+    page = await context.new_page()
+    run = ApplicationRun(job_url=TALENTCONNECT)
+    journey = ApplicationJourney(run, page)
+    await journey.install()
+    service = SimpleNamespace(store=store, hosts={}, journeys={run.id: journey})
+    service.describe = lambda r, p: AutomationService.describe(service, r, p)
+    problem, _ = await AutomationService.open_job(service, run, page)
+    return run, journey, page, problem, service
+
+
+@pytest.mark.parametrize('signed_in', [True, False])
+async def test_a_talentconnect_easy_apply_job_is_named_from_its_record_and_waits_for_your_nus_sign_in(fresh_context, store, monkeypatch, signed_in):
+    record = {'title': 'Data Intern', 'company': 'Acme', 'application_type': 'easy apply'}
+    run, _, _, problem, _ = await open_talentconnect(fresh_context, store, monkeypatch, record, lambda request: POSTING if signed_in else LANDING)
+    assert problem == ('' if signed_in else 'Sign in to NUS TalentConnect with your NUS ID in Chromium, then resume.')
+    assert (run.company, run.role, run.job_url, run.listing_url) == ('Acme', 'Data Intern', TALENTCONNECT, '')
+
+
+async def test_a_talentconnect_external_job_is_applied_for_on_the_employers_own_link(fresh_context, store, monkeypatch):
+    apply = 'https://boards.greenhouse.io/acme/jobs/1'
+    record = {'title': 'Data Intern', 'company': 'Acme', 'application_type': 'external job', 'job_link': apply}
+    run, journey, page, problem, _ = await open_talentconnect(fresh_context, store, monkeypatch, record, lambda request: '<h1>Data Intern</h1>')
+    assert problem == '' and (run.listing_url, run.job_url) == (TALENTCONNECT, apply)
+    assert page.url == apply and journey.permits(page.url) and (run.company, run.role) == ('Acme', 'Data Intern')
+
+
+async def test_your_nus_sign_in_gets_through_the_run_and_resume_reopens_the_posting(fresh_context, store, monkeypatch):
+    sent, signed_in = [], []
+    def body(request):
+        if request.method == 'POST':
+            sent.append(request.url)
+        if 'vafs.u.nus.edu' in request.url:  # Your NUS ID and password go to NUS, whose answer goes to TalentConnect.
+            return f'<form method="post" action="{TALENTCONNECT_SAML if request.method == "POST" else "/adfs/ls/?client-request-id=1"}"><input name="f" value="1"></form>'
+        return POSTING if signed_in else LANDING
+    run, journey, page, problem, service = await open_talentconnect(fresh_context, store, monkeypatch, {'application_type': 'easy apply'}, body)
+    assert problem
+    await page.goto(NUS_SIGN_IN)
+    for _ in range(2):
+        async with page.expect_navigation():
+            await page.evaluate('document.forms[0].submit()')
+    assert sent == ['https://vafs.u.nus.edu/adfs/ls/?client-request-id=1', TALENTCONNECT_SAML] and not journey.blocked_reason
+    await page.goto(NUS_SIGN_IN)
+    run.status = 'needs_input'  # Resumed with the tab on NUS's sign-in page: the posting is opened again.
+    bridge = ExtensionBridge(page, run.id)
+    bridge.journey = journey
+    opened = []
+    async def open_job(run, page):
+        signed_in.append(True)
+        opened.append(await AutomationService.open_job(service, run, page))
+        return 'Stop here.', []  # Only the reopening is under test.
+    signal = SimpleNamespace(emit=lambda *_: None)
+    service.__dict__.update(sessions={run.id: (None, bridge)}, engines={}, verification_watchers={}, progress=signal, finished=signal,
+                            _stop_request=False, watch_submission=lambda run_id: asyncio.sleep(0), open_job=open_job)
+    await AutomationService._run(service, run, profile_for('talentconnect'), None)
+    assert opened == [('', [])] and page.url == TALENTCONNECT
+    assert not journey.permits(NUS_SIGN_IN)  # The posting's run no longer lets forms go to NUS.

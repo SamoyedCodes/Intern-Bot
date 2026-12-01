@@ -491,3 +491,70 @@ async def test_bytedance_names_its_controls_picks_its_dropdowns_and_asks_its_pri
     assert await page.evaluate('window.uploads') == 1 and await page.locator('#privacy').is_checked()
     assert await page.evaluate('window.months') == {'from': '2025-08', 'to': '2029-04'}
     assert not await page.evaluate('Boolean(window.submitted)')
+
+
+# NUS TalentConnect's Easy Apply form as seen live (Vuetify 2): each question's label sits in a row above its control with the required
+# star beside it, dropdowns are read-only inputs whose list renders only while open, and the platform's declaration closes the form.
+TALENTCONNECT_JOB = 'https://nus-talentconnect.app.kinobi.asia/jobs/1795745948358-data-intern-acme-sg'
+TALENTCONNECT_FORM = '''<div id="application_form"><form class="v-form">
+<div class="col"><div class="mb-1"><label for="radio-resume">Select Resume</label></div>
+  <div class="v-input--radio-group"><input type="radio" id="input-209" checked><label for="input-209">Upload Your Resume</label></div></div>
+<div class="col"><div class="mb-1"><label for="upload-resume">Uploaded Resume</label> <span class="error--text">*</span></div>
+  <div class="v-input v-select"><div role="button" aria-haspopup="listbox" aria-expanded="false" aria-owns="list-1" class="v-input__slot">
+    <div class="v-select__slot"><div class="v-select__selections"><input id="upload-resume" readonly type="text" placeholder="Select uploaded resume"></div></div></div></div>
+  <input type="hidden"></div>
+<div class="col"><div class="mb-1"><label for="upload-cover-letter">Uploaded Cover Letter</label></div>
+  <div class="v-input v-select"><div role="button" aria-haspopup="listbox" aria-expanded="false" aria-owns="list-2" class="v-input__slot">
+    <div class="v-select__slot"><div class="v-select__selections"><input id="upload-cover-letter" readonly type="text"></div></div></div></div></div>
+<div class="col"><div class="mb-1"><label for="resume">Your motivation for applying for this job</label> <span class="error--text">*</span></div><textarea id="input-228"></textarea></div>
+<div class="mb-5"><div class="mb-1"><label for="q1">Which areas interest you?</label><span class="error--text ml-1">*</span></div>
+  <div><div class="v-input--checkbox"><input type="checkbox" id="c1"><label for="c1">Data</label></div><div class="v-input--checkbox"><input type="checkbox" id="c2"><label for="c2">Design</label></div></div></div>
+<div class="mb-5"><div class="mb-1"><label for="q2">Year of study</label><span class="error--text ml-1">*</span></div>
+  <div class="v-input v-select"><div role="button" aria-haspopup="listbox" aria-expanded="false" aria-owns="list-3" class="v-input__slot">
+    <div class="v-select__slot"><div class="v-select__selections"><input id="q2" readonly type="text"></div></div></div></div></div>
+<div data-tour="jobs.job-detail.submit-application-button"><div class="v-input application-term-declaration"><input type="checkbox" id="input-241">
+  <label for="input-241"><span><span class="application-term-text">Please confirm that you have re-checked the job description</span><span class="red--text">*</span></span></label></div>
+  <button type="button" onclick="window.submitted=true"><span>Submit Application</span></button></div>
+</form></div>
+<script>
+const lists = {'list-1': ['Ada_Resume.pdf'], 'list-2': [], 'list-3': ['Year 1', 'Year 2', 'Year 3']};
+const hide = slot => { slot.setAttribute('aria-expanded', 'false'); document.getElementById(slot.getAttribute('aria-owns'))?.remove(); };
+for (const slot of document.querySelectorAll('.v-input__slot[aria-owns]')) slot.addEventListener('click', () => {
+  hide(slot);
+  slot.setAttribute('aria-expanded', 'true');
+  const menu = Object.assign(document.createElement('div'), {id: slot.getAttribute('aria-owns'), role: 'listbox'});
+  const items = lists[menu.id];
+  menu.innerHTML = items.length ? items.map(t => `<div role="option" class="v-list-item"><div class="v-list-item__title">${t}</div></div>`).join('')
+    : '<div class="v-list-item"><div class="v-list-item__title">No data available</div></div>';
+  for (const o of menu.querySelectorAll('[role=option]')) o.addEventListener('click', () => {
+    slot.querySelector('.v-select__selection')?.remove();
+    slot.querySelector('.v-select__selections').insertAdjacentHTML('afterbegin', `<div class="v-select__selection"><span>${o.innerText}</span></div>`);
+    hide(slot);
+  });
+  document.body.append(menu);
+});
+document.addEventListener('keydown', e => e.key === 'Escape' && e.target.closest?.('.v-input__slot') && hide(e.target.closest('.v-input__slot')), true);
+</script>'''
+
+
+async def test_talentconnect_names_its_questions_picks_its_dropdowns_and_proposes_submit(context, store):
+    page = await open_fixture(context, 'talentconnect', TALENTCONNECT_FORM, url=TALENTCONNECT_JOB)
+    run = ApplicationRun(job_url=page.url, auto_advance=False)
+    run = await ApplicationEngine(store).start(run, profile_for('talentconnect'), ExtensionBridge(page, run.id))
+    # The résumé comes from those saved in your TalentConnect account; the declaration is yours to tick.
+    declaration = 'Please confirm that you have re-checked the job description'
+    assert [(i.question, i.options) for i in run.interventions] == [('Uploaded Resume', ['Ada_Resume.pdf']), ('Your motivation for applying for this job', []),
+                                                                    ('Year of study', ['Year 1', 'Year 2', 'Year 3']), (declaration, [])]
+    for question, value in (('Uploaded Resume', 'Ada_Resume.pdf'), ('Your motivation for applying for this job', 'I enjoy data work.'),
+                            ('Year of study', 'Year 2'), (declaration, True), ('Which areas interest you? — Data', True)):
+        store.save_answer(ApprovedAnswer(question=question, value=value, scope_key=run.id))
+    run = await ApplicationEngine(store).start(run, profile_for('talentconnect'), ExtensionBridge(page, run.id))
+    assert run.status == 'ready_for_review', run.interventions
+    assert [await page.locator(f'#{i}').evaluate("e => e.closest('.v-select__selections').innerText.trim()") for i in ('upload-resume', 'q2')] == ['Ada_Resume.pdf', 'Year 2']
+    assert await page.locator('#input-228').input_value() == 'I enjoy data work.'
+    assert [await page.locator(f'#{i}').is_checked() for i in ('c1', 'c2', 'input-241')] == [True, False, True]
+    assert not await page.locator('[role=listbox]').count() and not await page.evaluate('Boolean(window.submitted)')
+
+    from core.automation.engine import receipt_shown
+    receipt = await open_fixture(context, 'talentconnect', '<div class="v-snack">You have applied this job successfully!</div>', url=TALENTCONNECT_JOB)
+    assert await receipt_shown(receipt, receipt.url) and not await receipt_shown(page, page.url)

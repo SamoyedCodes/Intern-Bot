@@ -12,6 +12,17 @@ from playwright.async_api import async_playwright, BrowserContext
 # Sites whose sign-in costs you a CAPTCHA and an authenticator code each time (Careers@Gov's hrp.gov.sg): their cookies are kept beside the
 # per-run profiles and given to every new one, so one sign-in serves later applications until the site ends the session.
 SHARED_SESSION_DOMAINS = ("hrp.gov.sg",)
+# Sites that keep their sign-in in localStorage instead, by origin and the key holding it: NUS TalentConnect's 30-day token after NUS
+# sign-in with MFA. A signed-in origin's storage is kept the same way and written once into each new profile before its pages run.
+SHARED_STORAGE = {"https://nus-talentconnect.app.kinobi.asia": "access_tokens"}
+SEEDED = "intern-bot-seeded"  # Marks a seeded profile (SEED); never saved.
+# Once per profile: a profile signed out since then keeps its own state rather than getting a stale token back on every page.
+SEED = """(saved => { try {
+  const items = saved[location.origin];
+  if (!items || localStorage.getItem('intern-bot-seeded')) return;
+  for (const {name, value} of items) if (localStorage.getItem(name) === null) localStorage.setItem(name, value);
+  localStorage.setItem('intern-bot-seeded', '1');
+} catch {} })(%s)"""
 
 
 def shared(cookie):
@@ -78,6 +89,8 @@ class AsyncPlaywrightManager:
             for saved in (directory / "session-cookies.json", self.shared_cookies):
                 if saved.exists():
                     await self.context.add_cookies(json.loads(saved.read_text()))
+            if self.shared_storage.exists():
+                await self.context.add_init_script(SEED % self.shared_storage.read_text())
             self._session_ready = True
             return self.context
         except BaseException:
@@ -113,7 +126,16 @@ class AsyncPlaywrightManager:
         if signed:
             # ponytail: the last browser to save wins; two runs signed in to the same site at once would keep only one session.
             write_json(self.shared_cookies, signed)
+        origins = (await self.context.storage_state())["origins"]
+        kept = {o["origin"]: [i for i in o["localStorage"] if i["name"] != SEEDED] for o in origins
+                if any(i["name"] == SHARED_STORAGE.get(o["origin"]) for i in o["localStorage"])}
+        if kept:
+            write_json(self.shared_storage, kept)
 
     @property
     def shared_cookies(self):
         return Path(self.user_data_dir).parent / "shared-session-cookies.json"
+
+    @property
+    def shared_storage(self):
+        return Path(self.user_data_dir).parent / "shared-session-storage.json"

@@ -15,12 +15,16 @@ from core.automation.journey import ApplicationJourney
 from core.automation.recipes import OBSERVE, TEACH, recipe_for, save_recipe
 from core.automation.request_engine import RequestEngine
 from core.automation.self_teach import SelfTeacher
+from core.scout_sources import TALENTCONNECT_JOB, talentconnect_job
 from core.browser.playwright_mgr import AsyncPlaywrightManager
 
 
 # Hiring platforms that put the employer in the first path segment rather than the host name.
 PATH_TENANTS = {"boards.greenhouse.io", "job-boards.greenhouse.io", "jobs.lever.co", "jobs.ashbyhq.com", "apply.workable.com", "jobs.smartrecruiters.com"}
 GENERIC_LABELS = {"www", "careers", "career", "jobs", "job", "apply", "boards", "recruiting", "hire"}
+# Where your NUS TalentConnect sign-in sends its forms: NUS's sign-in server, which posts its answer back to TalentConnect's. Both are let
+# through while the run waits for you (ApplicationJourney blocks forms sent elsewhere). ponytail: an MFA step on another host needs adding.
+TALENTCONNECT_SIGN_IN = ("https://vafs.u.nus.edu/adfs/ls", "https://nus-talentconnect.server.kinobi.asia/api/auth")
 
 
 class AutomationService(QObject):
@@ -106,7 +110,9 @@ class AutomationService(QObject):
                 replaced = not run.fields and not adapter.journey.permits(adapter.page.url)
                 # A listing whose Apply link was never followed (its first opening failed) is followed again, not scanned for a form.
                 unfollowed = run.stage == "start" and not run.fields and not ats_name(run.job_url) and job_identity(adapter.page.url) == job_identity(run.job_url)
-                if (fresh or replaced or unfollowed) and not run.submission_attempted and not inspect_only:
+                # An application the tab has left before its form was read (for NUS TalentConnect's sign-in) is opened again.
+                stranded = run.stage == "start" and not run.fields and bool(ats_name(run.job_url)) and not ats_name(adapter.page.url)
+                if (fresh or replaced or unfollowed or stranded) and not run.submission_attempted and not inspect_only:
                     adapter.journey.scopes = {application_scope(run.job_url)}
                     if run.listing_url:
                         adapter.journey.scopes.add(application_scope(run.listing_url))
@@ -210,11 +216,39 @@ class AutomationService(QObject):
             run.listing_url, run.job_url = run.job_url, f'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA004/index.html#/JobDescription/{hrp[1]}/{hrp[2]}'
             if journey:
                 journey.scopes.add(application_scope(run.job_url))
+        # NUS TalentConnect's posting pages need NUS sign-in, but its public record names the job and says where it is applied for:
+        # an "external job" on the employer's own link, which is followed instead; an "Easy Apply" one here (adapters/talentconnect.js).
+        talentconnect = TALENTCONNECT_JOB.match(run.job_url)
+        if talentconnect:
+            try:
+                [(_, job)] = await asyncio.to_thread(talentconnect_job, talentconnect)
+            except Exception:
+                job = {}  # The page is opened anyway; it is named from the page and applied for here.
+            run.company = run.company or job.get("company", "")[:80]
+            run.role = job["title"][:120] if run.role == "Internship" and job.get("title") else run.role
+            if job.get("application_type") == "external job" and job.get("job_link", "").startswith("https://"):
+                run.listing_url, run.job_url = run.job_url, job["job_link"]
+                if journey:
+                    journey.scopes.add(application_scope(run.job_url))
         self.hosts[run.id] = site_key(canonical_url(run.job_url))
         response = await page.goto(run.job_url, wait_until="domcontentloaded")
         # Only "not found" and "gone" are final: bot checks answer 403 or 503 and then let the page through.
         if response and response.status in {404, 410}:
             return f"The link returned HTTP {response.status}, so the posting can't be opened. Replace the link with the current posting.", []
+        if TALENTCONNECT_JOB.match(run.job_url):
+            # Signed out, the posting gives way to the board's landing page; NUS sign-in (with MFA) is yours to do. Its token then
+            # serves later runs for 30 days (playwright_mgr.SHARED_STORAGE).
+            for _ in range(80):
+                if urlsplit(page.url).path.rstrip("/") == "/nus-talentconnect":
+                    if journey:
+                        journey.scopes |= {application_scope(url) for url in TALENTCONNECT_SIGN_IN}
+                    return "Sign in to NUS TalentConnect with your NUS ID in Chromium, then resume.", []
+                try:
+                    if await page.locator('[data-tour="jobs.job-detail.save-button"]').count():
+                        break  # The posting is showing.
+                except Exception:
+                    pass  # The page is navigating.
+                await asyncio.sleep(.25)
         if not ats_name(run.job_url):
             await self.describe(run, page)
             if ats_name(page.url) and site_key(page.url) != site_key(run.job_url):

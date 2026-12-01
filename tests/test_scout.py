@@ -593,6 +593,28 @@ def test_oracle_board_lists_postings_and_verifies_each_from_its_detail_feed(monk
     assert PublicReader().read(board + '/requisitions/preview/210784366')[0] == 'rendered'
 
 
+def test_talentconnect_board_reads_its_public_job_api_without_sign_in(monkeypatch):
+    monkeypatch.setattr('core.scout_sources.public_url', lambda url: url)
+    monkeypatch.setattr(PublicReader, 'render', lambda self, url: ('rendered', url, []))
+    api = 'https://nus-talentconnect.server.kinobi.asia/api/job/'
+    job = {'slug': 'data-intern-abc12', 'title': 'Data Intern', 'application_type': 'easy apply', 'employment_type': 'internship',
+           'company': {'name': 'Acme', 'logo': 'https://cdn.test/logo.png'}, 'description_html': '<p>Analyse</p>',
+           'description_text': 'Analyse data', 'requirements_text': [{'text': 'Python'}], 'responsibilities_text': [{'text': 'Build dashboards'}],
+           'published_at': '2026-11-20T17:00:00.000000Z', 'expired_at': '2026-12-31T15:59:59.000000Z', 'is_expired': False}
+    expired = {**job, 'slug': 'old-intern-zz', 'is_expired': True}
+    pages = {api + 'public?page=1&entries_per_page=100&employment_types=internship': json.dumps({'data': [job, expired]}),
+             api + 'other-intern-q1/public': json.dumps({'data': {**job, 'title': 'Other Intern'}})}
+    monkeypatch.setattr('core.scout_sources.public_get', lambda url, limit=0: pages[url])
+
+    reader = PublicReader()
+    links = reader.read('https://nus-talentconnect.app.kinobi.asia/jobs?employment_types=internship&query=data', listing=True)[2]
+    assert links == ['https://nus-talentconnect.app.kinobi.asia/jobs/data-intern-abc12']  # expired postings left out; no keyword sent
+    _, text, _ = reader.read(links[0])  # verified from the listing's record
+    assert all(fact in text for fact in ('Data Intern', 'Acme', 'Python', 'Build dashboards', '"postedDate": "2026-11-21"', '"closingDate": "2026-12-31"'))
+    assert 'logo' not in text and '<p>' not in text
+    assert 'Other Intern' in PublicReader().read('https://nus-talentconnect.app.kinobi.asia/jobs/other-intern-q1')[1]
+
+
 def test_monee_board_reads_its_public_ats_feed_with_named_locations(monkeypatch):
     monkeypatch.setattr('core.scout_sources.public_url', lambda url: url)
     monkeypatch.setattr(PublicReader, 'render', lambda self, url: ('rendered', url, []))

@@ -47,6 +47,7 @@ Monee | https://careers.monee.com/jobs?location=25&level=4
 Careers@Gov | https://jobs.careers.gov.sg/?e=0+-+1+year
 MyCareersFuture | https://www.mycareersfuture.gov.sg/search?search=intern&sortBy=new_posting_date&page=0
 NUS | https://nus.edu.sg/cfg/students/jobs-internships
+NUS TalentConnect | https://nus-talentconnect.app.kinobi.asia/jobs?employment_types=internship
 NTU | https://www.ntu.edu.sg/education/career-guidance-industry-collaborations
 SMU | https://careerservices.smu.edu.sg/"""
 
@@ -244,6 +245,36 @@ def oracle_job(match):
     return [(match.string, record)]
 
 
+def talentconnect_record(job):
+    """A Kinobi job without its company profile and HTML; its UTC timestamps become Singapore dates."""
+    sg = timezone(timedelta(hours=8))
+    record = {k: job[k] for k in ("title", "application_type", "job_link", "employment_type", "work_arrangement", "city", "country_code",
+                                  "internship_eligibility", "salary_lower_range", "salary_upper_range", "salary_rate", "currency") if job.get(k)}
+    record["company"] = (job.get("company") or {}).get("name", "")
+    for key, name in (("published_at", "postedDate"), ("expired_at", "closingDate")):
+        if job.get(key):
+            record[name] = datetime.fromisoformat(job[key]).astimezone(sg).date().isoformat()
+    record["description"] = "\n".join([job.get("description_text") or ""] + [
+        item.get("text", "") for key in ("responsibilities_text", "requirements_text") for item in job.get(key) or []])
+    return record
+
+
+def talentconnect_listing(match):
+    """NUS TalentConnect (Kinobi) pages need NUS sign-in, but its public job API answers the board's filters without one."""
+    query = dict(parse_qsl(urlsplit(match.string).query))
+    # The API's keyword search refuses public calls ("temporarily unavailable"), so only its list filters pass through.
+    params = {"page": 1, "entries_per_page": 100} | {k: query[k] for k in (
+        "employment_types", "work_arrangements", "country_codes", "industries", "application_types") if query.get(k)}
+    # ponytail: newest 100 postings (~1.7 MB a page); read further pages if Scout ever checks deeper than that.
+    data = json.loads(public_get(f"{TALENTCONNECT_API}/api/job/public?{urlencode(params)}", limit=8_000_000))
+    return [(f"https://nus-talentconnect.app.kinobi.asia/jobs/{job['slug']}", talentconnect_record(job))
+            for job in data["data"] if not job.get("is_expired")]
+
+
+def talentconnect_job(match):
+    return [(match.string, talentconnect_record(json.loads(public_get(f"{TALENTCONNECT_API}/api/job/{match['id']}/public"))["data"]))]
+
+
 def monee_records(jobs):
     """Monee jobs name their city, level and department by id; its public metadata feed names them."""
     meta = json.loads(public_get(f"{MONEE_API}/meta/slice/?flags=264208&search_channel=2"))["data"]  # cities + levels + departments
@@ -274,6 +305,8 @@ def monee_job(match):
 
 
 MONEE_API = "https://ats.workatsea.com/ats/api/v1/user"
+TALENTCONNECT_API = "https://nus-talentconnect.server.kinobi.asia"
+TALENTCONNECT_JOB = re.compile(r"https://nus-talentconnect\.app\.kinobi\.asia/jobs/(?P<id>[\w-]+)/?(?:\?|$)")  # Also read by service.open_job.
 ORACLE_BOARD = r"(?P<board>https://(?P<host>[\w-]+\.fa(?:\.[\w-]+)*\.oraclecloud\.com)/hcmUI/CandidateExperience/[\w-]+/sites/(?P<site>[\w-]+))"
 
 # Public data feeds, read instead of rendering a board's pages. Each reader gets a match on the canonical URL and
@@ -286,6 +319,8 @@ FEEDS = [
     (re.compile(r"https://jobs\.careers\.gov\.sg/(?:\?|$)"), careers_gov_listing),
     (re.compile(ORACLE_BOARD + r"/requisitions/?(?:\?|$)"), oracle_listing),
     (re.compile(ORACLE_BOARD + r"/(?:job|requisitions/preview)/(?P<id>\d+)/?(?:\?|$)"), oracle_job),
+    (re.compile(r"https://nus-talentconnect\.app\.kinobi\.asia/jobs/?(?:\?|$)"), talentconnect_listing),
+    (TALENTCONNECT_JOB, talentconnect_job),
     (re.compile(r"https://careers\.monee\.com/jobs/?(?:\?|$)"), monee_listing),
     (re.compile(r"https://careers\.monee\.com/job-detail\?(?:[^#]*&)?id=(?P<id>J\d+)(?:&|$)"), monee_job),
 ]

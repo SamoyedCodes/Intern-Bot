@@ -75,6 +75,9 @@ def test_job_identity_keeps_the_job_selecting_query(first, second):
     ('https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html', 'Careers@Gov'),  # The application its Apply Now opens.
     ('https://jobs.careers.gov.sg/jobs/hrp/18105747/005056a3', ''),  # The listing: the desktop opens the HR Portal from its address.
     ('https://www.careers.hrp.gov.sg.evil.test/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html', ''),
+    ('https://nus-talentconnect.app.kinobi.asia/jobs/1795745948358-data-intern-acme-sg', 'NUS TalentConnect'),
+    ('https://nus-talentconnect.app.kinobi.asia/jobs?employment_types=internship', ''),  # The board.
+    ('https://nus-talentconnect.app.kinobi.asia/nus-talentconnect', ''),  # Its home and sign-in page.
     ('https://careers.example.test/job/1', ''),
     ('https://boards.greenhouse.io.evil.test/example/jobs/1', ''),
     ('https://jobs.lever.co.evil.test/example/1', ''),

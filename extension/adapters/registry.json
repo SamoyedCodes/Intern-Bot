@@ -47,5 +47,13 @@
       "i"
     ],
     "receipt": "Job application submitted"
+  },
+  {
+    "id": "talentconnect",
+    "name": "NUS TalentConnect",
+    "pattern": [
+      "^https://nus-talentconnect\\.app\\.kinobi\\.asia/jobs/[^/?#]+"
+    ],
+    "receipt": "You have applied this job successfully!"
   }
 ]
