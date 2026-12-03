@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intern-Bot, Almanac direction</title>
+<meta name="description" content="Redesign mockup of Intern-Bot's five screens as a printed register on slate. Fictional records.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar">
+  <a class="wordmark" href="#applications" aria-label="Intern-Bot, Applications">Intern-Bot</a>
+  <nav class="nav" aria-label="Destinations">
+    <a href="#applications" aria-current="page">Applications <span class="count" aria-label="4 need you">4</span></a>
+    <a href="#profile">Profile</a>
+    <a href="#answers">Answers</a>
+    <a href="#settings">Settings</a>
+    <a href="#scout">Scout</a>
+  </nav>
+  <p class="engine" role="status">Filling <b>Fernhill Robotics</b>, Education section</p>
+</header>
+
+<main>
+<!-- Applications -->
+<section class="screen" id="applications" aria-labelledby="t-apps">
+  <div class="head">
+    <div>
+      <h1 id="t-apps">Applications</h1>
+      <p class="dateline">Wednesday 2 December 2026</p>
+    </div>
+    <div class="tools">
+      <input class="field" type="search" name="q" aria-label="Search applications" placeholder="Search applications">
+      <button class="btn" type="button">Run queue (2)</button>
+      <button class="btn btn--text" type="button">Import</button>
+    </div>
+  </div>
+
+  <div class="figures" role="group" aria-label="Show">
+    <button type="button" aria-pressed="false"><span class="num">10</span><span class="lbl">All</span></button>
+    <button type="button" aria-pressed="true"><span class="num">4</span><span class="lbl">Need you</span></button>
+    <button type="button" aria-pressed="false"><span class="num">3</span><span class="lbl">In progress</span></button>
+    <button type="button" aria-pressed="false"><span class="num">2</span><span class="lbl">Applied</span></button>
+    <button type="button" aria-pressed="false"><span class="num">1</span><span class="lbl">Closed</span></button>
+  </div>
+
+  <div class="sheet">
+    <form class="intake" action="#" data-endpoint="">
+      <input class="field" type="url" name="job_url" inputmode="url" aria-label="Job link" placeholder="Paste a job link. Profile: Default">
+      <button class="btn" type="submit">Prepare application</button>
+    </form>
+    <div class="sheet--split">
+      <div class="pane">
+        <table>
+          <thead><tr><th scope="col">Company</th><th scope="col" class="hide-m">Role</th><th scope="col" class="hide-s">Stage</th><th scope="col">Status</th><th scope="col">To do</th><th scope="col" class="num">Fields</th><th scope="col" class="num hide-s">Updated</th></tr></thead>
+          <tbody>
+            <tr aria-selected="true"><td class="co">Lumen Analytics</td><td class="hide-m">Data Science Intern</td><td class="hide-s">Verify</td><td>Needs your answer</td><td class="todo">1 question</td><td class="num">7/8</td><td class="num hide-s">30 Nov</td></tr>
+            <tr><td class="co">Orchard Street Capital</td><td class="hide-m">Research Intern</td><td class="hide-s">Verify</td><td>Needs your answers</td><td class="todo">2 questions</td><td class="num">18/22</td><td class="num hide-s">1 Dec</td></tr>
+            <tr><td class="co">Harbor &amp; Pine</td><td class="hide-m">Investment Analyst Intern</td><td class="hide-s">Dispatch</td><td>Ready to approve</td><td class="todo">1 approval</td><td class="num">39/39</td><td class="num hide-s">2 Dec</td></tr>
+            <tr><td class="co">Beacon Health</td><td class="hide-m">Product Intern</td><td class="hide-s">Verify</td><td>Failed at Education</td><td class="todo">1 retry</td><td class="num">12/30</td><td class="num hide-s">2 Dec</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <aside class="pane entry" aria-labelledby="rec-lumen">
+        <h2 id="rec-lumen">Lumen Analytics</h2>
+        <p class="role">Data Science Intern</p>
+        <dl>
+          <dt>Stage</dt><dd>Verify</dd>
+          <dt>Site</dt><dd>Lever</dd>
+          <dt>Fields</dt><dd><span class="num">7</span> of <span class="num">8</span> verified</dd>
+          <dt>Record</dt><dd class="num">A-0412</dd>
+        </dl>
+        <h3>1 thing needs you</h3>
+        <ol>
+          <li><div><p class="q">When can you start your internship?</p><p class="why">Required, in the employer’s words.</p></div></li>
+        </ol>
+        <div class="actions">
+          <button class="btn btn--primary" type="button">Answer question</button>
+          <button class="btn" type="button">More actions</button>
+        </div>
+        <details>
+          <summary>Tracking and notes</summary>
+          <p>Saved on 30 November. No notes yet.</p>
+        </details>
+      </aside>
+    </div>
+  </div>
+</section>
+
+<!-- Profile -->
+<section class="screen" id="profile" aria-labelledby="t-profile">
+  <div class="head">
+    <div>
+      <h1 id="t-profile">Profile</h1>
+      <p class="dateline">The facts and documents new applications start from</p>
+    </div>
+    <div class="tools">
+      <select class="field" name="profile" aria-label="Profile"><option>Default</option><option>Finance</option></select>
+      <button class="btn btn--primary" type="button">Save profile</button>
+    </div>
+  </div>
+  <p class="notice"><span class="num">4</span> of <span class="num">5</span> essentials. Missing: résumé. <a href="#profile">Add résumé</a></p>
+  <div class="sheet sheet--profile">
+    <nav class="pane" aria-label="Profile sections">
+      <ul class="index">
+        <li><a href="#profile" aria-current="true">Name <span class="num">4/9</span></a></li>
+        <li><a href="#profile">Contact <span class="num">3/3</span></a></li>
+        <li><a href="#profile">Documents <span class="num">1/3</span></a></li>
+        <li><a href="#profile">Links <span class="num">2/4</span></a></li>
+        <li><a href="#profile">Citizenship and eligibility <span class="num">3/3</span></a></li>
+        <li><a href="#profile">Standing answers <span class="num">5/5</span></a></li>
+        <li><a href="#profile">About you <span class="num">2/4</span></a></li>
+        <li><a href="#profile">Education <span class="num">2/2</span></a></li>
+        <li><a href="#profile">Experience <span class="num">1/2</span></a></li>
+        <li><a href="#profile">Language proficiency <span class="num">2/2</span></a></li>
+        <li><a href="#profile">Self-identification <span class="num">0/4</span></a></li>
+        <li><a href="#profile">Employer accounts <span class="num">3</span></a></li>
+      </ul>
+    </nav>
+    <form class="pane form" action="#" data-endpoint="" aria-labelledby="t-name">
+      <h2 id="t-name">Name</h2>
+      <div class="form-row"><label for="f1">First name</label><input class="field" id="f1" name="given-name" autocomplete="given-name" value="Mei Lin"><span class="help"></span></div>
+      <div class="form-row"><label for="f2">Last name</label><input class="field" id="f2" name="family-name" autocomplete="family-name" value="Goh"><span class="help"></span></div>
+      <div class="form-row"><label for="f3">Preferred first name</label><input class="field" id="f3" name="nickname" autocomplete="nickname" value="Mei"><span class="help">Used where a form asks what you go by</span></div>
+      <div class="form-row"><label for="f4">Middle name</label><input class="field" id="f4" name="additional-name" autocomplete="additional-name"><span class="help">Leave blank if none</span></div>
+      <div class="form-row"><label for="f5">Prefix</label><input class="field" id="f5" name="honorific-prefix" autocomplete="honorific-prefix" placeholder="Mr., Ms., Dr."><span class="help"></span></div>
+      <div class="form-row"><label for="f6">Pronouns</label><input class="field" id="f6" name="pronouns" value="she/her"><span class="help">Only where a form asks</span></div>
+    </form>
+  </div>
+</section>
+
+<!-- Answers -->
+<section class="screen" id="answers" aria-labelledby="t-answers">
+  <div class="head">
+    <div>
+      <h1 id="t-answers">Answers</h1>
+      <p class="dateline">Reusable answers, their scope and the wordings they match</p>
+    </div>
+    <div class="tools">
+      <input class="field" type="search" name="aq" aria-label="Search questions and answers" placeholder="Search questions and answers">
+      <button class="btn" type="button">Organise with AI</button>
+    </div>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Show">
+    <button type="button" role="tab" aria-selected="false">All <span class="num">6</span></button>
+    <button type="button" role="tab" aria-selected="true">Needs confirmation <span class="num">2</span></button>
+    <button type="button" role="tab" aria-selected="false">Approved <span class="num">4</span></button>
+  </div>
+  <div class="sheet">
+    <div class="pane">
+      <table>
+        <thead><tr><th scope="col">Question and answer</th><th scope="col" class="hide-s">Reuse for</th><th scope="col" class="num hide-s">Wordings</th><th scope="col">Status</th><th scope="col"><span class="visually-hidden">Action</span></th></tr></thead>
+        <tbody>
+          <tr><td class="title">How many hours a week can you work during term?<span class="ans">20 hours</span></td><td class="hide-s">Every application</td><td class="num hide-s">3</td><td>AI, unconfirmed</td><td><button class="btn btn--primary" type="button">Confirm answer</button></td></tr>
+          <tr><td class="title">Why do you want to join Harbor &amp; Pine?<span class="ans">A draft of 92 words, from your experience section</span></td><td class="hide-s">This employer</td><td class="num hide-s">1</td><td>AI, unconfirmed</td><td><button class="btn" type="button">Read draft</button></td></tr>
+          <tr><td class="title">Earliest start date<span class="ans">12 May 2027</span></td><td class="hide-s">Every application</td><td class="num hide-s">4</td><td>Approved</td><td><button class="btn btn--text" type="button">Edit</button></td></tr>
+          <tr><td class="title">Are you allowed to work in Singapore?<span class="ans">Yes, Singapore citizen</span></td><td class="hide-s">Every application</td><td class="num hide-s">5</td><td>Approved</td><td><button class="btn btn--text" type="button">Edit</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Settings -->
+<section class="screen" id="settings" aria-labelledby="t-settings">
+  <div class="head">
+    <div>
+      <h1 id="t-settings">Settings</h1>
+      <p class="dateline">How applications are prepared and which services may help</p>
+    </div>
+  </div>
+  <div class="sheet">
+    <ol class="clauses pane">
+      <li class="clause"><div>
+        <h2>Automation</h2>
+        <div class="setting"><input type="checkbox" id="s1" checked><label for="s1">Continue after each verified section</label><p class="help">When off, Intern-Bot pauses after every section so you can check it.</p></div>
+        <div class="setting"><input type="checkbox" id="s2" checked><label for="s2">Reuse answers you approved</label><p class="help">Within each answer’s scope, profile and country.</p></div>
+      </div></li>
+      <li class="clause"><div>
+        <h2>AI assistance</h2>
+        <div class="inline"><select class="field" name="provider" aria-label="Provider"><option>Claude</option><option>On this Mac</option><option>OpenAI</option><option>Gemini</option><option>Off</option></select><input class="field" type="password" name="api_key" aria-label="API key, kept in the macOS keychain" autocomplete="off" value="sample-key-value"><button class="btn" type="button">Test connection</button></div>
+      </div></li>
+      <li class="clause"><div>
+        <h2>Safety and privacy</h2>
+        <div class="setting"><input type="checkbox" id="s4"><label for="s4">Send automatically after review</label><p class="help">Off: you approve each application before it is sent.</p></div>
+        <div class="setting"><input type="checkbox" id="s5" checked><label for="s5">Sign in to employers with 1Password</label><p class="help">Each login is scoped to one employer’s site.</p></div>
+      </div></li>
+    </ol>
+  </div>
+  <section class="band--ink" aria-labelledby="t-sent">
+    <h2 id="t-sent">What a request to Claude holds</h2>
+    <p>An example, for one question on one form.</p>
+    <div class="file">
+<pre><b>question</b>   "How many hours a week can you work during term?"
+<b>fields</b>     given-name, school, graduation-date, work-authorisation
+<b>answers</b>    earliest-start, hours-in-term
+<b>values</b>     none</pre>
+      <dl>
+        <div><dt>question</dt><dd>The employer’s wording</dd></div>
+        <div><dt>fields</dt><dd>Names of profile fields, never their contents</dd></div>
+        <div><dt>answers</dt><dd>Names of saved answers it may point to</dd></div>
+        <div><dt>values</dt><dd>Looked up on this Mac after the reply</dd></div>
+      </dl>
+    </div>
+  </section>
+</section>
+
+<!-- Scout -->
+<section class="screen" id="scout" aria-labelledby="t-scout">
+  <div class="head">
+    <div>
+      <h1 id="t-scout">Scout</h1>
+      <p class="dateline">Latest scan: today at 8:02 a.m.</p>
+    </div>
+    <div class="tools">
+      <select class="field" name="scout_profile" aria-label="Profile"><option>Default</option></select>
+      <button class="btn" type="button">Scan now</button>
+      <button class="btn btn--text" type="button">Search settings</button>
+    </div>
+  </div>
+  <dl class="brief">
+    <div><dt>Brief</dt><dd>Internships in finance and data in Singapore, for a Year 2 student</dd></div>
+    <div><dt>Sources</dt><dd><span class="num">6</span> priority sites, then the web</dd></div>
+    <div><dt>Schedule</dt><dd>Daily at 8:00 a.m.</dd></div>
+    <div><dt>Showing</dt><dd>Latest scan, <span class="num">5</span> of <span class="num">31</span> saved</dd></div>
+  </dl>
+  <div class="sheet sheet--split">
+    <div class="pane">
+      <table>
+        <thead><tr><th scope="col">Opportunity</th><th scope="col">Organisation</th><th scope="col" class="hide-m">Hours</th><th scope="col" class="num hide-s">Posted</th><th scope="col" class="num">Deadline</th></tr></thead>
+        <tbody>
+          <tr aria-selected="true"><td class="co">Investment Intern</td><td>Marlow Bay Capital</td><td class="hide-m">Full time</td><td class="num hide-s">28 Nov</td><td class="num">15 Jan</td></tr>
+          <tr><td class="co">Data Analytics Intern</td><td>Strait Data Co</td><td class="hide-m">Full time</td><td class="num hide-s">26 Nov</td><td class="num">4 Dec</td></tr>
+          <tr><td class="co">Economics Research Intern</td><td>Kallang Policy Lab</td><td class="hide-m">Part time</td><td class="num hide-s">25 Nov</td><td class="num">31 Jan</td></tr>
+          <tr><td class="co">Venture Analyst Intern</td><td>Rochor Ventures</td><td class="hide-m">Full time</td><td class="num hide-s">24 Nov</td><td class="end">Not stated</td></tr>
+          <tr><td class="co">Markets Operations Intern</td><td>Telok Ayer Bank</td><td class="hide-m">Full time</td><td class="num hide-s">20 Nov</td><td class="num">6 Feb</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <aside class="pane entry" aria-labelledby="rec-marlow">
+      <h2 id="rec-marlow">Investment Intern</h2>
+      <p class="role">Marlow Bay Capital</p>
+      <dl>
+        <dt>Source</dt><dd><a href="#scout">careers.example.com</a></dd>
+        <dt>Posted</dt><dd class="num">28 Nov 2026</dd>
+        <dt>Deadline</dt><dd class="num">15 Jan 2027</dd>
+        <dt>Start</dt><dd>Not stated</dd>
+      </dl>
+      <blockquote>“Open to undergraduates in their second or third year, for ten to twelve weeks from May.”</blockquote>
+      <div class="actions">
+        <button class="btn btn--primary" type="button">Prepare application</button>
+        <button class="btn" type="button">Open posting</button>
+      </div>
+    </aside>
+  </div>
+</section>
+</main>
+
+<script>
+  // Mark the current destination; the screens themselves switch in CSS.
+  const mark = () => {
+    const id = '#' + (location.hash.slice(1) || 'applications');
+    document.querySelectorAll('.nav a').forEach(a => a.hash === id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  };
+  addEventListener('hashchange', mark); mark();
+</script>
+</body>
+</html>

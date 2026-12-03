@@ -8,7 +8,7 @@
 
 A local macOS application desk for internship hunting. Find openings, fill forms in a visible browser, reuse answers you have approved, and keep track of every application—from the first saved link to an offer.
 
-The Orbit view makes each application a planet. Its orbit shows how far preparation has progressed; its ring tells you when it needs your attention. The queue and inspector keep the actual questions, field values, and next action beside the chart.
+Applications opens on **Up next**: the application waiting on you, with its question or approval right there over a drawing of its form, and shelves of everything else. Open any application to read its form step by step, or switch to List for the whole queue.
 
 **macOS · Python + PySide6 · Bundled Chromium · Optional AI**
 
@@ -20,7 +20,7 @@ The Orbit view makes each application a planet. Its orbit shows how far preparat
 
 | Feature | How it helps |
 | --- | --- |
-| **Orbit workspace** | Follow Intake → Fill → Verify → Dispatch → Applied. Switch to Bar field for field-verification progress or List for the queue. |
+| **Up next** | Answer or approve the next application right where it appears, read each one's form step by step, and switch to List for search, bulk retry or delete, and CSV. |
 | **Named profiles** | Keep contact details, eligibility, education, experience, languages, résumés, and cover letters together. Each application gets its own profile snapshot. |
 | **Verified autofill** | Fill supported forms using your profile and scoped answers, then read values back. Conflicts, unknown facts, and unsupported controls become questions or manual handoffs. |
 | **Reusable answers** | Remember answers for one application, one employer, or every application. Link alternate question wordings and review proposed library changes with **Organise with AI…**. |
@@ -31,22 +31,22 @@ The Orbit view makes each application a planet. Its orbit shows how far preparat
 
 Normal autofill needs no AI provider, SpeedyApply account, subscription, or cloud backend. Optional AI can match reworded questions, draft answers, compare profiles, organise saved answers, and help Scout find openings.
 
-### A chart with a job to do
+### Marks with a job to do
 
 - A **blue comet** follows the application currently running.
-- An **amber question ring** marks an application waiting for your answer.
-- A **white ring** means it is ready for review.
-- A **green planet** means applied; a small chalk moon distinguishes a recognized employer receipt from your own confirmation.
-- A send attempt without a receipt stays at **Dispatch**, visibly unconfirmed.
+- An **amber tilted ring** marks an application waiting for your answer.
+- A **flat ring** means it is ready for review.
+- A **green mark** means applied; a small moon distinguishes a recognized employer receipt from your own confirmation.
+- A send attempt without a receipt stays **hollow**, visibly unconfirmed.
 
-The app follows macOS light and dark appearance, supports keyboard navigation and reduced motion, and offers a flat chart fallback when WebGL is unavailable. Disable animation in **Settings → Automation → Orbit chart**.
+The app follows macOS light and dark appearance and supports keyboard navigation throughout.
 
 <details>
 <summary>See the native interface</summary>
 
-![Intern-Bot's native Orbit view with fictional applications, a queue, and an inspector showing a question that needs an answer.](docs/design/orbit.png)
+![Intern-Bot's Up next screen with fictional applications: three questions before Marlow & Finch can continue, over a drawing of its form, and shelves of the other applications.](docs/design/upnext.png)
 
-The [design guide](DESIGN.md) includes dark appearance, the other views, keyboard behavior, and the chart's state meanings. All pictured records are fictional.
+The [design guide](DESIGN.md) includes dark appearance, the application page, List, keyboard behavior, and what each status mark means. All pictured records are fictional.
 
 </details>
 
@@ -174,7 +174,7 @@ AI autofill excludes documents, passwords, whole-page content, essays, and conse
 
 | Path | Purpose |
 | --- | --- |
-| `gui/` | Native PySide6 views, theme, and the embedded Orbit scene. |
+| `gui/` | Native PySide6 views, theme, and the bundled Nunito font. |
 | `core/automation/` | Application engine, verification, answers, accounts, recipes, and AI assistance. |
 | `core/browser/` · `core/storage/` | Browser ownership, SQLite records, keychain, and 1Password integration. |
 | `core/scout.py` · `core/scout_sources.py` | Discovery, posting evidence, and scan scheduling. |
@@ -182,7 +182,7 @@ AI autofill excludes documents, passwords, whole-page content, essays, and conse
 | `tests/` · `tools/` | Regression fixtures, adapter benchmarks, and stop reports. |
 | `docs/` | Design captures, prototypes, provenance, and acceptance records. |
 
-Read [DESIGN.md](DESIGN.md) before changing an interface and [PRODUCT.md](PRODUCT.md) for submission and privacy behavior. The [Orbit draft](docs/design-drafts/stage/index.html?d=orbit) illustrates the visual direction; production views read their state from the application engine.
+Read [DESIGN.md](DESIGN.md) before changing an interface and [PRODUCT.md](PRODUCT.md) for submission and privacy behavior. The [Up next prototype](docs/design-drafts/upnext/index.html) illustrates the visual direction; production views read their state from the application engine.
 
 ```sh
 # Python tests; the full suite includes Chromium fixtures

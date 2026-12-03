@@ -1,11 +1,12 @@
-"""Applications workspace: one list, one detail panel, one sequential queue."""
+"""Applications: Up next (what waits on you, then one application's page) and List, over one sequential queue."""
 import re
 import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
+from html import escape
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QKeySequence, QPainter, QPen
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence, QPainter, QPen
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
     QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QScrollArea,
@@ -21,8 +22,7 @@ from core.automation.review import review_values
 from core.automation.service import AutomationService
 from core.storage.local_store import LocalStore
 from core.tracker import PIPELINE, export_csv, import_csv
-from gui.theme import DARK, TOKENS, form_layout, FlowLayout, MessageBar, button, card, dot_icon, label, more_button, restyle, shortcut, station_heading
-from gui.workshop import Workshop
+from gui.theme import TOKENS, form_layout, FlowLayout, MessageBar, button, card, dot_icon, label, line_icon, mark_icon, more_button, restyle, shortcut, station_heading
 from gui.views.application_dialogs import ProfileDialog, RecipeReviewDialog, ReviewDialog, RunDetailsDialog
 
 BULK_LABELS = {"retry": "Retry failed", "restart": "Restart from beginning", "cancel": "Cancel tasks", "delete": "Delete tasks"}
@@ -344,25 +344,26 @@ class TasksView(QWidget):
         self._shown_id = None
         self._stopped_id = None  # the run you paused or cancelled, so its stop doesn't notify you
         self._save_timer = QTimer(self, singleShot=True, interval=600, timeout=self.save_tracking)
+        self._resumes = set()  # answered while another application ran: they resume when it finishes
+        self.ai = frozenset()
+        self._pills = []
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(12)
-        layout.addLayout(self._build_header())
-        layout.addLayout(self._build_paste())
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.pages = QStackedWidget()  # 0 Up next, 1 one application's page, 2 List
+        layout.addWidget(self.pages)
+        self.top = self._build_top()  # floats over Up next and List; the application page has its own breadcrumb bar
         self.notice = MessageBar()
-        layout.addWidget(self.notice)
-        # The orbit chart fills the left; the queue and the selected application's decision share the right column.
-        # List view moves the queue into the chart's place.
+        self.notice.setParent(self)
+        self.notice.setMaximumWidth(520)
+        # List: the queue table fills the left, the selected application's inspector keeps a column on the right.
+        listing = QWidget()
+        page = QVBoxLayout(listing)
+        page.setContentsMargins(24, 64, 24, 20)
+        page.setSpacing(12)
+        page.addLayout(self._build_header())
         splitter = self.splitter = QSplitter()
         splitter.setHandleWidth(12)
         splitter.setChildrenCollapsible(False)
-        stage = QWidget()
-        self.stage_box = QVBoxLayout(stage)
-        self.stage_box.setContentsMargins(0, 0, 0, 0)
-        self.workshop = Workshop(self.store)
-        self.workshop.picked.connect(self.select_track)
-        self.stage_box.addWidget(self.workshop)
-        splitter.addWidget(stage)
         self.queue_panel = QWidget()
         queue = QVBoxLayout(self.queue_panel)
         queue.setContentsMargins(0, 0, 0, 0)
@@ -370,29 +371,27 @@ class TasksView(QWidget):
         queue.addLayout(self._build_chips())
         queue.addWidget(self._build_bulk_bar())
         queue.addWidget(self._build_table(), 1)
-        self.side = QSplitter(Qt.Vertical)
-        self.side.setHandleWidth(10)
-        self.side.setChildrenCollapsible(False)
-        self.side.setMinimumWidth(360)
-        self.side.addWidget(self.queue_panel)
+        splitter.addWidget(self.queue_panel)
         self.body = QStackedWidget()
         self.body.addWidget(self._build_empty())
         self.body.addWidget(self._build_detail())
-        self.side.addWidget(self.body)
-        self.side.setStretchFactor(0, 2)
-        self.side.setStretchFactor(1, 3)
-        self.side.setSizes([250, 380])
-        splitter.addWidget(self.side)
-        splitter.setStretchFactor(0, 1)  # switch_scene sizes the columns for the view
+        self.body.setMinimumWidth(360)
+        splitter.addWidget(self.body)
+        splitter.setStretchFactor(0, 1)
+        splitter.setSizes([810, 410])
         splitter.splitterMoved.connect(lambda *_: self.fit_columns())
-        layout.addWidget(splitter, 1)
+        page.addWidget(splitter, 1)
+        from gui.views.upnext_view import AppPage, UpNextHome
+        self.home = UpNextHome(self)
+        self.page = AppPage(self)
+        for widget in (self.home, self.page, listing):
+            self.pages.addWidget(widget)
         for keys in (QKeySequence(Qt.Key_Return), QKeySequence(Qt.Key_Enter)):
-            shortcut(keys, self.table, self.primary_action, Qt.WidgetShortcut)
+            shortcut(keys, self.table, self.primary_list_action, Qt.WidgetShortcut)
         for keys in (QKeySequence.Delete, QKeySequence(Qt.Key_Backspace)):
             shortcut(keys, self.table, lambda: self.bulk_action("delete") if self._checked_ids else self.delete_selected(), Qt.WidgetShortcut)
-        self.table.model().layoutChanged.connect(self.update_workshop)
         self.load_state()
-        self.switch_scene(self.scene_modes.checkedId(), save=False)
+        self.show_page(2 if self.store.get("application_view", "Up next") == "List" else 0, save=False)
 
     # Layout
 
@@ -400,63 +399,164 @@ class TasksView(QWidget):
         row = QHBoxLayout()
         titles = QVBoxLayout()
         titles.setSpacing(2)
-        self.page_title = label("Applications", "pageTitle")
+        self.page_title = label("All applications", "pageTitle")
         titles.addWidget(self.page_title)
         self.stats = label(role="muted")
         titles.addWidget(self.stats)
         row.addLayout(titles, 1)
-        self.scene_modes = QButtonGroup(self)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search applications")
+        self.search.setToolTip("Search company, role or URL (⌘F)")
+        self.search.setAccessibleName("Search applications")
+        self.search.setClearButtonEnabled(True)
+        self.search.setFixedWidth(220)
+        self.search.textChanged.connect(lambda: self.render())
+        row.addWidget(self.search, 0, Qt.AlignBottom)
+        return row
+
+    def _build_top(self):
+        bar = QWidget(self)
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        self.views = QButtonGroup(self)
         segments = QFrame()
         segments.setObjectName("segments")
-        segments.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         segment_row = QHBoxLayout(segments)
         segment_row.setContentsMargins(3, 3, 3, 3)
         segment_row.setSpacing(2)
-        for index, text in enumerate(("Orbit", "Bar field", "List")):
-            mode = button(text, variant="segment")
+        for index, (text, tip) in enumerate((("Up next", "What waits on you first"), ("List", "Every application in a table, with bulk actions"))):
+            mode = button(text, variant="segment", tip=tip)
             mode.setCheckable(True)
-            self.scene_modes.addButton(mode, index)
+            self.views.addButton(mode, index)
             segment_row.addWidget(mode)
+        self.views.idClicked.connect(lambda index: self.show_page(2 * index))
         row.addWidget(segments)
-        row.addSpacing(6)
-        saved_mode = self.store.get("application_view", "Orbit")
-        self.scene_modes.button({"Bar field": 1, "List": 2}.get(saved_mode, 0)).setChecked(True)
-        self.scene_modes.idClicked.connect(self.switch_scene)
-        self.search = QLineEdit()
-        self.search.setPlaceholderText("Search applications")
-        self.search.setToolTip("Search company, role or URL")
-        self.search.setAccessibleName("Search applications")
-        self.search.setClearButtonEnabled(True)
-        self.search.setMaximumWidth(205)
-        self.search.setMinimumWidth(130)
-        self.search.textChanged.connect(lambda: self.render())
-        row.addWidget(self.search)
+        row.addStretch()
+        self.paste = QLineEdit()
+        self.paste.setObjectName("paste")
+        self.paste.setPlaceholderText("Paste a job link, or search")
+        self.paste.setAccessibleName("Job link")
+        self.paste.setClearButtonEnabled(True)
+        self.paste.setFixedWidth(340)
+        self.paste.addAction(line_icon('<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>', "#8b8b94", 16), QLineEdit.LeadingPosition)
+        self.paste.returnPressed.connect(self.paste_entered)
+        row.addWidget(self.paste)
+        row.addWidget(self.make_pill())
         self.run_queue = button("Run queue", self.start_all_tasks, tip="Start every queued or failed application, one at a time")
+        self.run_queue.setIcon(line_icon('<path d="M8 5.5v13l10.5-6.5z"/>', "#8b8b94", 14))
         row.addWidget(self.run_queue)
         menu = QMenu(self)
+        menu.addAction("New application with options…", self.add_dialog)
+        menu.addSeparator()
         menu.addAction("Import CSV…", self.import_file)
         menu.addAction("Export CSV…", self.export_file)
-        row.addWidget(more_button(menu, "Import and export"))
-        return row
+        row.addWidget(more_button(menu, "More: options, import and export"))
+        self.refresh_paste_profile()
+        return bar
 
-    def switch_scene(self, index, save=True):
-        self.workshop.field = index == 1
-        self.workshop.setVisible(index != 2)
-        if index == 2:
-            self.stage_box.addWidget(self.queue_panel)
+    def make_pill(self):
+        """What the engine is doing right now, as a mark and words."""
+        pill = QFrame()
+        pill.setObjectName("enginePill")
+        row = QHBoxLayout(pill)
+        row.setContentsMargins(10, 5, 12, 5)
+        row.setSpacing(7)
+        pill.icon, pill.text = QLabel(), label(wrap=False)
+        row.addWidget(pill.icon)
+        row.addWidget(pill.text)
+        self._pills.append(pill)
+        return pill
+
+    def engine(self):
+        """(mark, tone, words) for the engine: the application being filled, or idle."""
+        active = self._run(self._active_id)
+        if active:
+            verb = {"intake": "Opening", "fill": "Filling", "verify": "Checking", "dispatch": "Sending"}.get(active.work_phase, "Filling")
+            step = f" · step {active.step + 1} of {len(active.steps)}" if 0 <= active.step < len(active.steps) else ""
+            waiting = len(self._queue)
+            return "running", "info", f"{verb} {active.company or site_key(active.job_url)}{step}" + (f" · {waiting} queued" if waiting else "")
+        return "queued", "neutral", "Idle"
+
+    def update_pills(self):
+        kind, tone, text = self.engine()
+        for pill in self._pills:
+            pill.icon.setPixmap(mark_icon(kind, tone, 14))
+            pill.text.setText(pill.text.fontMetrics().elidedText(text, Qt.ElideRight, 300))
+            pill.setToolTip(text)
+            pill.setAccessibleName(f"Engine: {text}")
+
+    def show_page(self, index, save=True):
+        """0 Up next, 1 the selected application's page, 2 List."""
+        self.pages.setCurrentIndex(index)
+        self.top.setVisible(index != 1)
+        if index != 1:
+            self.views.button(index // 2).setChecked(True)
+            if save:
+                self.store.put("application_view", "List" if index == 2 else "Up next")
+        self.refresh_pages()
+        self.place_overlays()
+
+    def show_list(self, group="All"):
+        self.chips.button(GROUPS.index(group)).setChecked(True)
+        self.show_page(2)
+        self.render()
+
+    def ordered(self):
+        return sorted(self.tasks, key=lambda r: r.updated_at, reverse=True)
+
+    def select_run(self, run_id):
+        if self._shown_id == run_id:
+            return
+        if any(self.table.item(row, 0).data(Qt.UserRole) == run_id for row in range(self.table.rowCount())):
+            self.select_track(run_id)
         else:
-            self.side.insertWidget(0, self.queue_panel)
-            self.side.setSizes([250, 380])
-        # Beside the chart, the queue and inspector get two thirds and keep that share as the window grows.
-        # In List view the queue fills the left and the inspector keeps a narrow column.
-        self.splitter.setStretchFactor(1, 0 if index == 2 else 2)
-        total = sum(self.splitter.sizes()) if self.splitter.isVisible() else 1220  # unshown: the default 1280 px window
-        side = 410 if index == 2 else total * 2 // 3
-        self.splitter.setSizes([total - side, side])
-        self.queue_panel.show()
-        if save:
-            self.store.put("application_view", self.scene_modes.button(index).text())
-        self.update_workshop()
+            self.show_all()
+            self.render(select_id=run_id)
+
+    def open_run(self, run_id, focus=""):
+        """The application's page: its form step by step and whatever it needs from you."""
+        self.select_run(run_id)
+        if run_id != self.page.run_id:
+            self.page.run_id, self.page.step, self.page._side_key = run_id, None, None
+        self.show_page(1)
+        self.page.show_run(run_id, focus)
+
+    def refresh_pages(self):
+        self.update_pills()
+        index = self.pages.currentIndex()
+        if index == 0:
+            self.home.refresh()
+        elif index == 1:
+            if self._run(self.page.run_id):
+                self.page.refresh()
+            else:
+                self.show_page(0)
+
+    def place_overlays(self):
+        compact = self.width() < 1180
+        x = 28 if compact else 40
+        self.top.setGeometry(x if self.pages.currentIndex() == 0 else 24, 12, self.width() - (x if self.pages.currentIndex() == 0 else 24) - 24, 38)
+        self.top.raise_()
+        width = min(520, self.width() - 48)
+        self.notice.setFixedWidth(width)
+        self.notice.adjustSize()
+        self.notice.move(self.width() - width - 24, 58 if self.pages.currentIndex() != 1 else 50)
+        self.notice.raise_()
+
+    def notify(self, text, tone="info"):
+        self.notice.notify(text, tone)
+        self.place_overlays()
+
+    def paste_entered(self):
+        """A link prepares an application; anything else searches the list."""
+        text = self.paste.text().strip()
+        if not text or (" " not in text and "." in text) or text.startswith(("http:", "https:")):
+            self.prepare_pasted()
+        else:
+            self.search.setText(text)
+            self.paste.clear()
+            self.show_page(2)
 
     def select_track(self, run_id):
         for row in range(self.table.rowCount()):
@@ -464,36 +564,9 @@ class TasksView(QWidget):
                 self.table.selectRow(row)
                 break
 
-    def update_workshop(self, *_):
-        if self.table.signalsBlocked():
-            return
-        by_id = {run.id: run for run in self.tasks}
-        runs = [by_id[item.data(Qt.UserRole)] for row in range(self.table.rowCount())
-                if (item := self.table.item(row, 0)) and item.data(Qt.UserRole) in by_id]
-        self.workshop.display(runs, self._shown_id, self._active_id, status_meta)
-
-    def _build_paste(self):
-        layout = QVBoxLayout()
-        layout.setSpacing(4)
-        row = QHBoxLayout()
-        self.paste = QLineEdit()
-        self.paste.setPlaceholderText("Paste a job link and press Enter")
-        self.paste.setAccessibleName("Job link")
-        self.paste.setClearButtonEnabled(True)
-        self.paste.returnPressed.connect(self.prepare_pasted)
-        row.addWidget(self.paste, 1)
-        row.addWidget(button("Prepare application", self.prepare_pasted, "primary", "Add the pasted job and start filling it with the active profile (⌘N focuses the link field)"))
-        row.addWidget(button("Options…", self.add_dialog, tip="Set company, role, profile or mode before adding"))
-        layout.addLayout(row)
-        self.paste_profile = label(role="caption")
-        layout.addWidget(self.paste_profile)
-        self.refresh_paste_profile()
-        return layout
-
     def refresh_paste_profile(self):
         name = self.store.get("active_profile", "Default")
-        self.paste_profile.setText(f"Using profile: {name} · Review each application before sending")
-        self.paste.setToolTip(f"Uses your active profile: {name}")
+        self.paste.setToolTip(f"Paste a job link and press Enter to prepare it with your active profile, {name}. Anything else searches. (⌘N)")
 
     def _build_chips(self):
         row = QHBoxLayout()
@@ -513,11 +586,9 @@ class TasksView(QWidget):
         frame, box = card(12)
         frame.setObjectName("setupPanel")
         box.addWidget(label("Set up Intern-Bot", "inspectorTitle"))
-        box.addWidget(label("Add a profile, a resume and a job link. You review what was filled before anything is sent.", "muted"))
+        box.addWidget(label("Add a profile, a résumé and a job link. You review what was filled before anything is sent.", "muted"))
         self.checklist = []
-        for text, go, action in [("Add your name and email", "Edit profile", lambda: self.open_profile.emit("Name")),
-                                 ("Choose your resume", "Choose resume", lambda: self.open_profile.emit("Documents")),
-                                 ("Add your first job", "Paste link", self.focus_paste)]:
+        for text, go, action in self.setup_steps():
             row = QHBoxLayout()
             mark = QLabel()
             mark.setFixedWidth(18)
@@ -613,8 +684,11 @@ class TasksView(QWidget):
 
         self.d_title = label(role="inspectorTitle")
         self.d_role = label(role="muted")
-        body.addWidget(self.d_title)
-        body.addWidget(self.d_role)
+        identity = QVBoxLayout()
+        identity.setSpacing(4)
+        identity.addWidget(self.d_title)
+        identity.addWidget(self.d_role)
+        body.addLayout(identity)
         status_row = QHBoxLayout()
         status_row.setSpacing(6)
         self.d_dot, self.d_status = QLabel(), QLabel()
@@ -659,8 +733,8 @@ class TasksView(QWidget):
         self.replace_action = self.detail_menu.addAction("Replace link…", self.replace_link)
         self.cancel_action = self.detail_menu.addAction("Stop and cancel automation", self.cancel)
         actions.addWidget(more_button(self.detail_menu))
+        body.addLayout(actions)
 
-        # Everything the application needs from you, numbered; Resolve beside a question opens the answers at it.
         self.todo = QWidget()
         todo = QVBoxLayout(self.todo)
         todo.setContentsMargins(0, 4, 0, 0)
@@ -678,7 +752,6 @@ class TasksView(QWidget):
         todo.addWidget(self.todo_more)
         self._todo_key = None
         body.addWidget(self.todo)
-        body.addLayout(actions)
 
         body.addSpacing(4)
         self.d_stage = QLabel()
@@ -739,7 +812,7 @@ class TasksView(QWidget):
         footer.addStretch()
         body.addLayout(footer)
 
-        scroll = QScrollArea()
+        scroll = self.detail_scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(frame)
         scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -747,10 +820,6 @@ class TasksView(QWidget):
         return scroll
 
     # State
-
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        self.fit_columns()
 
     def eventFilter(self, source, event):
         if source is self.table.viewport() and event.type() == QEvent.Resize:
@@ -791,8 +860,9 @@ class TasksView(QWidget):
         rows = self.table.selectionModel().selectedRows()
         return self._run(self.table.item(rows[0].row(), 0).data(Qt.UserRole)) if rows else None
 
-    def notify(self, text, tone="info"):
-        self.notice.notify(text, tone)
+    def mark(self, run):
+        from gui.views.upnext_view import mark_of
+        return mark_of(run, self._active_id)
 
     @staticmethod
     def status_label(run):
@@ -811,6 +881,8 @@ class TasksView(QWidget):
         return ""
 
     def render(self, select_id=None):
+        if self._save_timer.isActive():
+            self.save_tracking(rerender=False)
         keep = select_id or self._shown_id
         query = self.search.text().strip().casefold()
         group = GROUPS[max(0, self.chips.checkedId())]
@@ -835,13 +907,13 @@ class TasksView(QWidget):
             for column, value in enumerate(cells, start=1):
                 item = Item(value)
                 item.setData(Qt.UserRole, run.id)
-                item.setToolTip(run.job_url if column <= 2 else value)
+                item.setToolTip(f"<p>{escape(value)}<br>{escape(run.job_url)}</p>" if column <= 2 else value)
                 self.table.setItem(row, column, item)
-            self.table.item(row, 3).setIcon(dot_icon(tone))
+            self.table.item(row, 3).setIcon(QIcon(mark_icon(*self.mark(run))))
             self.table.item(row, 4).setData(Qt.UserRole + 1, len(todo[run.id]))
             self.table.item(row, 4).setToolTip(self.next_step(run))
             self.table.item(row, 5).setData(Qt.UserRole + 1, resolved / total if total else -1)
-            self.table.item(row, 5).setToolTip(f"{resolved} of {total} fields filled" if total else "No fields checked yet")
+            self.table.item(row, 5).setToolTip(f"{resolved} of {total} fields resolved" if total else "No fields checked yet")
             self.table.item(row, 6).setData(Qt.UserRole + 1, run.updated_at)
         self.table.setSortingEnabled(True)
         self.table_stack.setCurrentIndex(0 if visible else 1)
@@ -869,34 +941,54 @@ class TasksView(QWidget):
         self.body.setCurrentIndex(1 if self.tasks else 0)
         if not self.tasks:
             self.refresh_empty()
+        from gui.views.upnext_view import ai_refs
+        self.ai = ai_refs(self.store)
+        self.refresh_pages()
         self.changed.emit()
 
-    def refresh_empty(self):
+    def setup_steps(self):
+        return [("Add your name and email", "Edit profile", lambda: self.open_profile.emit("Name")),
+                ("Choose your résumé", "Choose résumé", lambda: self.open_profile.emit("Documents")),
+                ("Add your first job", "Paste link", self.focus_paste)]
+
+    def setup_marks(self):
         try:
             profile = ApplicantProfile.model_validate(self.store.get("verified_profile", {}))
         except ValueError:
             profile = ApplicantProfile()
-        for mark, done in zip(self.checklist, [profile.first_name and profile.email, profile.resume_path, False]):
-            mark.setText("✓" if done else "○")
-            restyle(mark, tone="success" if done else "", role="" if done else "muted")
+        return [mark_icon("dot", "success") if done else mark_icon("sent", "neutral")
+                for done in (profile.first_name and profile.email, profile.resume_path, False)]
+
+    def refresh_empty(self):
+        for mark, pixmap in zip(self.checklist, self.setup_marks()):
+            mark.setPixmap(pixmap)
 
     def showEvent(self, event):
         super().showEvent(event)
         self.refresh_paste_profile()
-        self.update_workshop()
         if not self.tasks:
             self.refresh_empty()
+        self.place_overlays()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.place_overlays()
+        self.fit_columns()
 
     def show_selected(self):
         run = self.selected()
         if (run.id if run else None) != self._shown_id:
-            if self._save_timer.isActive():
+            pending = self._save_timer.isActive()
+            if pending:
                 self.save_tracking(rerender=False)
             self._shown_id = run.id if run else None
             if run:
                 self.load_tracking(run)
+                self.detail_scroll.verticalScrollBar().setValue(0)
+            if pending:
+                self.render()
+                return
         self.refresh_detail()
-        self.update_workshop()
 
     def load_tracking(self, run):
         for widget in (self.stage, self.notes, self.description):
@@ -932,7 +1024,7 @@ class TasksView(QWidget):
             self.recent_events.setVisible(bool(recent))
             self.d_title.setText(run.company or site_key(run.job_url))
             self.d_role.setText(run.role)
-            self.d_dot.setPixmap(dot_icon(tone, DARK).pixmap(16, 16))
+            self.d_dot.setPixmap(mark_icon(*self.mark(run)))
             self.d_status.setText(text)
             recipe = recipe_for(self.store, run.job_url)
             self.d_platform.setText((ats_name(run.job_url) or (recipe and "Taught site") or "Unrecognized site") + (" · Request mode" if run.mode == "request" else ""))
@@ -1002,7 +1094,6 @@ class TasksView(QWidget):
             for value, role in ((title, "todoItemTitle"), (detail, "caption")):
                 if value:
                     widget = label(value, role)
-                    widget.setTextFormat(Qt.PlainText)
                     widget.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
                     text.addWidget(widget)
             line.addLayout(text, 1)
@@ -1070,6 +1161,53 @@ class TasksView(QWidget):
         self.run_queue.setEnabled(bool(queueable))
 
     def primary_action(self):
+        """⌘R: the action the current page puts first."""
+        index = self.pages.currentIndex()
+        if index in (0, 1):
+            target = self.home.hero.primary if index == 0 else self.page.primary
+            if target and target.isEnabled():
+                target.click()
+            return
+        self.primary_list_action()
+
+    def primary_label(self, run):
+        """The label update_actions gives a run's first action, for a run that need not be selected."""
+        if self.service.is_teaching(run.id):
+            return "Finish teaching"
+        if run.is_submitted or run.submitted_at or run.pipeline != "saved":
+            return ""
+        draft = recipe_for(self.store, run.job_url, approved=False)
+        if draft and not draft.approved:
+            return "Review recipe"
+        if receipt_unconfirmed(run):
+            return "Check receipt"
+        if any(i.kind == "link" for i in run.interventions):
+            return "Replace link…"
+        if any(i.question for i in run.interventions):
+            return "Answer questions"
+        if run.status == "ready_for_review":
+            return "Review application"
+        if unsupported(run):
+            return "Teach this site"
+        if awaiting_verification(run):
+            return "Continue after verification"
+        return {"needs_input": "Resume", "failed": "Retry", "cancelled": "Restart", "queued": "Start"}.get(run.status, "")
+
+    def save_and_resume(self, run, form):
+        """Store the answers; once nothing required is open, continue now, or after the application that is running."""
+        if run.id == self._active_id or not form.save():
+            return
+        if not self._active_id:
+            self._start_task(run)
+            return
+        self._resumes.add(run.id)
+        if run.id not in self._queue:
+            self._queue.append(run.id)
+        active = self._run(self._active_id)
+        self.notify(f"Saved. {run.company or site_key(run.job_url)} resumes after {active.company or site_key(active.job_url)} finishes.", "success")
+        self.render()
+
+    def primary_list_action(self):
         for widget in self.action_buttons:
             if not widget.isHidden() and widget.isEnabled():
                 widget.click()
@@ -1255,6 +1393,8 @@ class TasksView(QWidget):
         return [r for r in self.tasks if r.status in {"queued", "failed"} and self.eligible(r, "restart")]
 
     def start_all_tasks(self):
+        if self._save_timer.isActive():
+            self.save_tracking()
         self._queue = [r.id for r in self._queueable()]
         self._start_next()
 
@@ -1264,7 +1404,10 @@ class TasksView(QWidget):
         while self._queue and not self._active_id:
             run_id = self._queue.pop(0)
             run = self._run(run_id)
-            if run and run.status in {"queued", "failed"} and self.eligible(run, "restart"):
+            if run and run_id in self._resumes:
+                self._resumes.discard(run_id)
+                self._start_task(run)
+            elif run and run.status in {"queued", "failed"} and self.eligible(run, "restart"):
                 run.approved_review = {}
                 self._start_task(run)
 
@@ -1274,6 +1417,8 @@ class TasksView(QWidget):
         if self._active_id:
             self.notify("Another application is running. Pause it or wait before starting this one.", "warning")
             return
+        if self._save_timer.isActive():
+            self.save_tracking()
         if run.is_submitted or run.submitted_at or run.pipeline != "saved":
             self.notify("This application is already in your pipeline and won't restart.", "warning")
             return
@@ -1313,6 +1458,11 @@ class TasksView(QWidget):
                 self.tasks[index] = run
                 # Seen submitted in Chromium: the stage box must show Applied, or saving a note would put it back to Saved.
                 if run.id == self._shown_id and run.pipeline != previous.pipeline:
+                    if self._save_timer.isActive():
+                        self._save_timer.stop()
+                        run.notes = self.notes.toPlainText()
+                        run.job_description = self.description.toPlainText()
+                        self.store.save_run(run)
                     self.load_tracking(run)
                 break
         self.render()
@@ -1356,6 +1506,7 @@ class TasksView(QWidget):
 
     def pause(self):
         self._queue = []
+        self._resumes.clear()
         if self._active_id:
             self._stopped_id = self._active_id
             self.service.pause(self._active_id)
@@ -1402,17 +1553,29 @@ class TasksView(QWidget):
             self.approve_and_send(run, dialog.ai_ids)
 
     def approve_and_send(self, run, ai_ids=()):
-        if self._active_id or run.submission_attempted or run.is_submitted:
-            self.notify("This application can't be sent from here now." if run.submission_attempted else "Another application is running. Send this one when it finishes.", "warning")
+        if self._active_id:
+            self.notify("Another application is running. Send this one when it finishes.", "warning")
+            return
+        if self._save_timer.isActive():
+            self.save_tracking()
+        current = self.store.get_run(run.id)
+        if (not current or current.status != "ready_for_review" or current.submission_attempted
+                or current.is_submitted or current.submitted_at or current.pipeline != "saved"):
+            self.notify("This application is no longer ready to send. Check its current status.", "warning")
+            return
+        approved = review_values(run)
+        if current.job_url != run.job_url or review_values(current) != approved:
+            self.notify("The draft changed. Open the current review before sending.", "warning")
             return
         for answer in self.store.answers():
             if answer.id in ai_ids and answer.origin == "ai":
                 answer.origin = "you"  # You saw it in the review and approved it.
                 self.store.save_answer(answer)
-        run.approved_review = review_values(run)
-        self.store.record_event(run.id, "approved", run.stage, f"You approved {len(run.approved_review) - 1} reviewed fields for sending.")
-        self.store.save_run(run)
-        self._start_task(run)
+        current.approved_review = approved
+        self.store.record_event(current.id, "approved", current.stage, f"You approved {len(approved) - 1} reviewed fields for sending.")
+        self.store.save_run(current)
+        self.on_progress(current)
+        self._start_task(current)
 
     def replace_link(self):
         run = self.selected()
@@ -1443,6 +1606,8 @@ class TasksView(QWidget):
 
     def compare_profiles(self):
         from gui.views.assistant_dialog import AssistantDialog
+        if self._save_timer.isActive():
+            self.save_tracking()
         run = self.selected()
         if not run or self._active_id:
             self.notify("Select an inactive application. Paste its job description first for a useful comparison.", "warning")
@@ -1486,6 +1651,11 @@ class TasksView(QWidget):
         if not run or run.id == self._active_id:
             return
         if QMessageBox.question(self, "Record manual submission", "Have you submitted this application yourself and seen confirmation from the employer?") != QMessageBox.Yes:
+            return
+        if self._save_timer.isActive():
+            self.save_tracking(rerender=False)
+        run = self._run(run.id)
+        if not run or run.id == self._active_id or run.is_submitted:
             return
         run.submitted_by_user = True
         run.submitted_at = run.submitted_at or now()
@@ -1554,6 +1724,8 @@ class TasksView(QWidget):
             if QMessageBox.question(self, f"Let AI teach itself — {host}", consent_text(cfg)) != QMessageBox.Yes:
                 return
             self.store.put("self_teach_consent", consented + [host])
+        if self._save_timer.isActive():
+            self.save_tracking()
         if not self.service.self_teach(run.model_copy(deep=True), self._profile(run), cfg):
             self.notify("Resume the application first so it's open in Chromium, then let AI teach itself.", "warning")
             return
@@ -1616,7 +1788,9 @@ class TasksView(QWidget):
             except (ValueError, OSError) as exc:
                 self.notify(str(exc), "danger")
                 return
-            self.load_state()
+            existing = {run.id for run in self.tasks}
+            self.tasks.extend(run for run in self.store.runs() if run.id not in existing)
+            self.render()
             self.notify(f"Imported {added} and skipped {skipped} duplicate URLs. Imports never start an application.", "success")
 
     def export_file(self):

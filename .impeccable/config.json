@@ -17,6 +17,42 @@
         ],
         "createdAt": "2026-11-29T11:08:12.419Z",
         "reason": "DESIGN.md typography: native caption and table headings are 11 px; draft mirrors the Qt app"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          "docs/design-drafts/hallmark/terrazzo/index.html"
+        ],
+        "createdAt": "2026-12-01T17:36:17.649Z",
+        "reason": "user confirmed fresh type systems for the Hallmark redesign mockups (2026-12-02); drafts only, not the native app"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          "docs/design-drafts/hallmark/kiln/index.html"
+        ],
+        "createdAt": "2026-12-01T17:39:10.115Z",
+        "reason": "user confirmed fresh type systems for the Hallmark redesign mockups (2026-12-02); drafts only, not the native app"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "*",
+        "files": [
+          "docs/design-drafts/hallmark/almanac/index.html"
+        ],
+        "createdAt": "2026-12-01T17:39:10.136Z",
+        "reason": "user confirmed fresh type systems for the Hallmark redesign mockups (2026-12-02); drafts only, not the native app"
+      },
+      {
+        "rule": "pulsing-dot",
+        "value": "*",
+        "files": [
+          "docs/design-drafts/hayase/index.html"
+        ],
+        "createdAt": "2026-12-02T11:55:47.189Z",
+        "reason": "Claude: the dot marks the engine actively filling an application (live state, labelled 'Filling Northwind Labs'); DESIGN.md specifies a slow ping for the running application"
       }
     ]
   }

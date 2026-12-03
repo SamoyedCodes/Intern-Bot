@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intern-Bot, Kiln direction</title>
+<meta name="description" content="Redesign mockup of Intern-Bot's five screens on a dark ground, led by whatever has waited longest on you. Fictional records.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=boska@500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="bar">
+  <a class="wordmark" href="#applications" aria-label="Intern-Bot, Applications">Intern-Bot</a>
+  <nav class="nav" aria-label="Destinations">
+    <a href="#applications" aria-current="page">Applications <span class="count" aria-label="4 need you">4</span></a>
+    <a href="#profile">Profile</a>
+    <a href="#answers">Answers</a>
+    <a href="#settings">Settings</a>
+    <a href="#scout">Scout</a>
+  </nav>
+  <p class="engine" role="status">Filling <b>Fernhill Robotics</b>, Education section</p>
+</header>
+
+<main>
+<!-- Applications -->
+<section class="screen" id="applications" aria-labelledby="t-apps">
+  <div class="top">
+    <div class="statement">
+      <h1 id="t-apps">Lumen Analytics is waiting for your start date.</h1>
+      <div class="ask well">
+        <p class="q">“When can you start your internship?”</p>
+        <p class="why">Required, in the employer’s words. The form resumes once you answer.</p>
+      </div>
+      <dl class="meta">
+        <div><dt>Role</dt><dd>Data Science Intern</dd></div>
+        <div><dt>Site</dt><dd>Lever</dd></div>
+        <div><dt>Fields</dt><dd>7 of 8 verified</dd></div>
+        <div><dt>Waiting</dt><dd>Since Monday</dd></div>
+      </dl>
+      <div class="actions">
+        <button class="btn btn--primary" type="button">Answer question</button>
+        <button class="btn btn--ghost" type="button">More actions</button>
+      </div>
+    </div>
+
+    <section class="side" aria-labelledby="t-also">
+      <h2 id="t-also">Also waiting on you</h2>
+      <ul class="waiting">
+        <li><span class="heat" data-step="4" aria-hidden="true"></span><span><span class="co">Orchard Street Capital</span><span class="what">2 questions, since yesterday</span></span><button class="btn btn--ghost btn--small" type="button">Answer</button></li>
+        <li><span class="heat" data-step="3" aria-hidden="true"></span><span><span class="co">Harbor &amp; Pine</span><span class="what">Ready to approve, 5 hours</span></span><button class="btn btn--ghost btn--small" type="button">Review</button></li>
+        <li><span class="heat" data-step="2" aria-hidden="true"></span><span><span class="co">Beacon Health</span><span class="what">Failed at Education, 3 hours</span></span><button class="btn btn--ghost btn--small" type="button">Retry</button></li>
+      </ul>
+      <p class="heat-key"><span class="ramp" aria-hidden="true"></span>Hotter has waited longer</p>
+    </section>
+  </div>
+
+  <section class="log" aria-labelledby="t-rest">
+    <div class="log-head">
+      <h2 id="t-rest">All applications</h2>
+      <div class="log-tools">
+        <div class="chips" role="group" aria-label="Show">
+          <button type="button" aria-pressed="true">All 10</button>
+          <button type="button" aria-pressed="false">Needs you 4</button>
+          <button type="button" aria-pressed="false">In progress 3</button>
+          <button type="button" aria-pressed="false">Applied 2</button>
+          <button type="button" aria-pressed="false">Closed 1</button>
+        </div>
+        <input class="field" type="search" name="q" aria-label="Search applications" placeholder="Search">
+        <button class="btn btn--quiet" type="button">Run queue (2)</button>
+      </div>
+    </div>
+    <form class="intake" action="#" data-endpoint="">
+      <input class="field" type="url" name="job_url" inputmode="url" aria-label="Job link" placeholder="Paste a job link to add it, using the Default profile">
+      <button class="btn btn--ghost" type="submit">Prepare application</button>
+    </form>
+    <table>
+      <thead><tr><th scope="col">Company</th><th scope="col" class="hide-s">Role</th><th scope="col">Status</th><th scope="col">Fields</th><th scope="col" class="hide-s">Updated</th></tr></thead>
+      <tbody>
+        <tr><td class="co">Fernhill Robotics</td><td class="hide-s">Software Engineering Intern</td><td>Filling now, Education</td><td class="fig">22/31</td><td class="hide-s">Just now</td></tr>
+        <tr><td class="co">Copperfield Studio</td><td class="hide-s">Design Intern</td><td>Sent, receipt unconfirmed</td><td class="fig">26/26</td><td class="hide-s">Today</td></tr>
+        <tr><td class="co">Tidewater Logistics</td><td class="hide-s">Operations Intern</td><td>Queued</td><td></td><td class="hide-s">Today</td></tr>
+        <tr><td class="co">Kestrel Bio</td><td class="hide-s">Lab Operations Intern</td><td>Applied, employer receipt</td><td class="fig">24/24</td><td class="hide-s">Monday</td></tr>
+        <tr><td class="co">Quarry Systems</td><td class="hide-s">Data Engineering Intern</td><td>Submitted by you</td><td class="fig">33/33</td><td class="hide-s">Last week</td></tr>
+        <tr><td class="co">Delta Ridge</td><td class="hide-s">Strategy Intern</td><td>Closed</td><td class="fig">15/15</td><td class="hide-s">18 Nov</td></tr>
+      </tbody>
+    </table>
+  </section>
+</section>
+
+<!-- Profile -->
+<section class="screen" id="profile" aria-labelledby="t-profile">
+  <div class="top">
+    <div class="statement">
+      <h1 id="t-profile">Add your résumé to finish the essentials.</h1>
+      <p class="sub">Four of five are in. Every new application attaches the résumé, so it waits on this.</p>
+      <div class="actions">
+        <button class="btn btn--primary" type="button">Choose résumé</button>
+        <button class="btn btn--ghost" type="button">Save profile</button>
+      </div>
+    </div>
+    <div class="side">
+      <label class="why" for="pf">Profile</label>
+      <select class="field" id="pf" name="profile" style="width: 100%"><option>Default</option><option>Finance</option></select>
+      <p class="heat-key">Existing applications keep their own copy.</p>
+    </div>
+  </div>
+  <div class="cols">
+    <nav aria-label="Profile sections">
+      <ul class="sections">
+        <li><a href="#profile" aria-current="true">Name <span class="fig">4/9</span></a></li>
+        <li><a href="#profile">Contact <span class="fig">3/3</span></a></li>
+        <li><a href="#profile">Documents <span class="fig">1/3</span></a></li>
+        <li><a href="#profile">Links <span class="fig">2/4</span></a></li>
+        <li><a href="#profile">Citizenship and eligibility <span class="fig">3/3</span></a></li>
+        <li><a href="#profile">Standing answers <span class="fig">5/5</span></a></li>
+        <li><a href="#profile">About you <span class="fig">2/4</span></a></li>
+        <li><a href="#profile">Education <span class="fig">2/2</span></a></li>
+        <li><a href="#profile">Experience <span class="fig">1/2</span></a></li>
+        <li><a href="#profile">Language proficiency <span class="fig">2/2</span></a></li>
+        <li><a href="#profile">Self-identification <span class="fig">0/4</span></a></li>
+        <li><a href="#profile">Employer accounts <span class="fig">3</span></a></li>
+      </ul>
+    </nav>
+    <form class="form well" action="#" data-endpoint="" aria-labelledby="t-name">
+      <h2 id="t-name">Name</h2>
+      <div class="grid-fields">
+        <label>First name <input class="field" name="given-name" autocomplete="given-name" value="Mei Lin"></label>
+        <label>Last name <input class="field" name="family-name" autocomplete="family-name" value="Goh"></label>
+        <label>Preferred first name <input class="field" name="nickname" autocomplete="nickname" value="Mei"></label>
+        <label>Middle name <input class="field" name="additional-name" autocomplete="additional-name" placeholder="Leave blank if none"></label>
+        <label>Pronouns <input class="field" name="pronouns" value="she/her"></label>
+        <label>Prefix <input class="field" name="honorific-prefix" autocomplete="honorific-prefix" placeholder="Mr., Ms., Dr."></label>
+      </div>
+    </form>
+  </div>
+</section>
+
+<!-- Answers -->
+<section class="screen" id="answers" aria-labelledby="t-answers">
+  <div class="top">
+    <div class="statement">
+      <h1 id="t-answers">Two answers written by AI need your check.</h1>
+      <div class="ask well">
+        <p class="q">“How many hours a week can you work during term?”</p>
+        <label class="why" for="a21">Answer, drafted from your profile</label>
+        <textarea class="field" id="a21" name="answer">20 hours</textarea>
+      </div>
+      <dl class="meta">
+        <div><dt>Remember for</dt><dd>Every application</dd></div>
+        <div><dt>Wordings</dt><dd>3 matched</dd></div>
+        <div><dt>Profile</dt><dd>Default, Singapore</dd></div>
+      </dl>
+      <div class="actions">
+        <button class="btn btn--primary" type="button">Confirm answer</button>
+        <button class="btn btn--ghost" type="button">Change scope</button>
+      </div>
+    </div>
+    <section class="side" aria-labelledby="t-lib">
+      <h2 id="t-lib">Your answers</h2>
+      <input class="field" type="search" name="aq" aria-label="Search questions and answers" placeholder="Search questions and answers" style="width: 100%; margin-top: var(--space-md)">
+      <ul class="waiting">
+        <li><span class="heat" data-step="4" aria-hidden="true"></span><span><span class="co">Why Harbor &amp; Pine?</span><span class="what">AI, unconfirmed. This employer</span></span><button class="btn btn--ghost btn--small" type="button">Check</button></li>
+        <li><span class="heat" aria-hidden="true"></span><span><span class="co">Earliest start date</span><span class="what">12 May 2027. Every application</span></span><button class="btn btn--quiet btn--small" type="button">Edit</button></li>
+        <li><span class="heat" aria-hidden="true"></span><span><span class="co">Allowed to work in Singapore</span><span class="what">Yes, citizen. Every application</span></span><button class="btn btn--quiet btn--small" type="button">Edit</button></li>
+        <li><span class="heat" aria-hidden="true"></span><span><span class="co">Needs visa sponsorship</span><span class="what">No. Every application</span></span><button class="btn btn--quiet btn--small" type="button">Edit</button></li>
+      </ul>
+      <div class="actions"><button class="btn btn--quiet" type="button">Organise with AI</button></div>
+    </section>
+  </div>
+</section>
+
+<!-- Settings -->
+<section class="screen" id="settings" aria-labelledby="t-settings">
+  <div class="statement">
+    <h1 id="t-settings">Nothing is sent until you approve it.</h1>
+    <p class="sub">Automatic sending is off. Below: how applications are prepared and which services may help.</p>
+  </div>
+  <div class="rows">
+    <section class="well" aria-labelledby="g-auto">
+      <h2 id="g-auto">Automation</h2>
+      <div class="opt"><div><label for="s1">Continue after each verified section</label><p class="help">When off, it pauses after every section so you can check it.</p></div><input class="switch" type="checkbox" role="switch" id="s1" checked></div>
+      <div class="opt"><div><label for="s2">Reuse answers you approved</label><p class="help">Within each answer’s scope, profile and country.</p></div><input class="switch" type="checkbox" role="switch" id="s2" checked></div>
+      <div class="opt"><div><label for="s3">Create employer accounts</label><p class="help">The login goes to 1Password first. Codes and CAPTCHA stay with you.</p></div><input class="switch" type="checkbox" role="switch" id="s3"></div>
+    </section>
+    <section class="well" aria-labelledby="g-ai">
+      <h2 id="g-ai">AI assistance</h2>
+      <div class="opt"><div style="width: 100%"><label for="prov">Provider</label><select class="field" id="prov" name="provider"><option>Claude</option><option>On this Mac</option><option>OpenAI</option><option>Gemini</option><option>Off</option></select></div></div>
+      <div class="opt"><div style="width: 100%"><label for="key">API key</label><p class="help">Kept in the macOS keychain.</p><input class="field" id="key" type="password" name="api_key" autocomplete="off" value="sample-key-value"></div></div>
+      <div class="opt"><div><span class="name">What Claude sees</span><p class="help">Question wording and profile field names. Values, consents and documents stay here.</p></div></div>
+    </section>
+    <section class="well" aria-labelledby="g-safe">
+      <h2 id="g-safe">Safety and privacy</h2>
+      <div class="opt"><div><label for="s4">Send automatically after review</label><p class="help">Off: you approve each application before it is sent.</p></div><input class="switch" type="checkbox" role="switch" id="s4"></div>
+      <div class="opt"><div><label for="s5">Sign in with 1Password</label><p class="help">Each login is scoped to one employer’s site.</p></div><input class="switch" type="checkbox" role="switch" id="s5" checked></div>
+      <div class="opt"><div><span class="name">Motion</span><p class="help">Follows your Mac’s reduced motion setting.</p></div></div>
+    </section>
+  </div>
+</section>
+
+<!-- Scout -->
+<section class="screen" id="scout" aria-labelledby="t-scout">
+  <div class="top">
+    <div class="statement">
+      <h1 id="t-scout">Strait Data Co closes on Friday.</h1>
+      <dl class="meta">
+        <div><dt>Role</dt><dd>Data Analytics Intern</dd></div>
+        <div><dt>Hours</dt><dd>Full time, from May</dd></div>
+        <div><dt>Found</dt><dd>This morning’s scan</dd></div>
+      </dl>
+      <div class="actions">
+        <button class="btn btn--primary" type="button">Prepare application</button>
+        <button class="btn btn--ghost" type="button">Open posting</button>
+      </div>
+    </div>
+    <aside class="evidence well" aria-labelledby="t-ev">
+      <h2 id="t-ev" class="visually-hidden">Posting evidence</h2>
+      <dl>
+        <dt>Source</dt><dd><a href="#scout">jobs.example.com</a></dd>
+        <dt>Posted</dt><dd>26 November 2026</dd>
+        <dt>Deadline</dt><dd>4 December 2026</dd>
+        <dt>Start</dt><dd>Not stated</dd>
+      </dl>
+      <blockquote>“Second-year undergraduates in data science, statistics or economics.”</blockquote>
+    </aside>
+  </div>
+
+  <section class="log" aria-labelledby="t-scan">
+    <div class="log-head">
+      <h2 id="t-scan">Latest scan</h2>
+      <div class="log-tools">
+        <select class="field" name="scout_profile" aria-label="Profile"><option>Default</option></select>
+        <button class="btn btn--ghost" type="button">Scan now</button>
+        <button class="btn btn--quiet" type="button">Search settings</button>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th scope="col" class="k"><span class="visually-hidden">Closing</span></th><th scope="col">Opportunity</th><th scope="col">Organisation</th><th scope="col" class="hide-s">Hours</th><th scope="col">Deadline</th></tr></thead>
+      <tbody>
+        <tr aria-selected="true"><td><span class="heat" data-step="5" aria-hidden="true"></span></td><td class="co">Data Analytics Intern</td><td>Strait Data Co</td><td class="hide-s">Full time</td><td class="fig">4 Dec</td></tr>
+        <tr><td><span class="heat" data-step="3" aria-hidden="true"></span></td><td class="co">Investment Intern</td><td>Marlow Bay Capital</td><td class="hide-s">Full time</td><td class="fig">15 Jan</td></tr>
+        <tr><td><span class="heat" data-step="2" aria-hidden="true"></span></td><td class="co">Economics Research Intern</td><td>Kallang Policy Lab</td><td class="hide-s">Part time</td><td class="fig">31 Jan</td></tr>
+        <tr><td><span class="heat" data-step="2" aria-hidden="true"></span></td><td class="co">Markets Operations Intern</td><td>Telok Ayer Bank</td><td class="hide-s">Full time</td><td class="fig">6 Feb</td></tr>
+        <tr><td><span class="heat" aria-hidden="true"></span></td><td class="co">Venture Analyst Intern</td><td>Rochor Ventures</td><td class="hide-s">Full time</td><td>Not stated</td></tr>
+      </tbody>
+    </table>
+    <p class="heat-key"><span class="ramp" aria-hidden="true"></span>Hotter closes sooner</p>
+  </section>
+</section>
+</main>
+
+<script>
+  // Mark the current destination; the screens themselves switch in CSS.
+  const mark = () => {
+    const id = '#' + (location.hash.slice(1) || 'applications');
+    document.querySelectorAll('.nav a').forEach(a => a.hash === id ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  };
+  addEventListener('hashchange', mark); mark();
+</script>
+</body>
+</html>

@@ -104,6 +104,12 @@ def deadline_expired(value, at):
     return deadline.astimezone(SG).date() < at.astimezone(SG).date()
 
 
+def posting_freshness(published, at):
+    if not published or published > at:
+        return "undated"
+    return "recent" if at - published <= timedelta(hours=48) else "earlier"
+
+
 def date_supported(value, quote, at):
     date = timestamp(value)
     if date is None:
@@ -196,7 +202,7 @@ def verified_opportunity(assessment, url, text, profile_name, profile, settings,
         profile_snapshot=profile.model_copy(deep=True), url=url, title=assessment.title, organisation=assessment.organisation,
         kind=assessment.kind, reason=assessment.reason, evidence=evidence,
         published=evidence["published"].value, deadline=evidence["deadline"].value,
-        freshness=("recent" if published >= at - timedelta(hours=48) else "earlier") if published else "undated", first_seen=at.isoformat(), verified_at=at.isoformat(),
+        freshness=posting_freshness(published, at), first_seen=at.isoformat(), verified_at=at.isoformat(),
         description=text.split("\nOfficial board feed ")[0][:20000])
 
 
@@ -205,7 +211,8 @@ def sort_key(item, at):
     today = at.astimezone(SG).date()
     days = (deadline.astimezone(SG).date() - today).days if deadline else None
     urgent = days is not None and 0 <= days <= 14
-    return (not urgent, days if urgent else 99999, FRESHNESS_ORDER[item.freshness], item.organisation.casefold(), item.title.casefold())
+    freshness = posting_freshness(timestamp(item.published), at)
+    return (not urgent, days if urgent else 99999, FRESHNESS_ORDER[freshness], item.organisation.casefold(), item.title.casefold())
 
 
 class Scout:

@@ -120,7 +120,9 @@ def test_48_hour_boundary_uses_evidenced_posting_time(age, freshness):
     assert (item and item.freshness) == freshness
 
 
-def test_older_dated_postings_rank_between_recent_and_undated(window):
+def test_older_dated_postings_rank_between_recent_and_undated(window, monkeypatch):
+    at = AT
+    monkeypatch.setattr('gui.views.scout_view.datetime', SimpleNamespace(now=lambda _: at))
     for i, published in enumerate(('2026-11-08', '2026-10-01', '')):
         a = assessment(title=f'Data internship {i}', evidence={**assessment().evidence, 'deadline': Evidence(),
                        'published': Evidence(value=published, quote=f'Posted {published}.') if published else Evidence()})
@@ -130,6 +132,10 @@ def test_older_dated_postings_rank_between_recent_and_undated(window):
     view.render()
     groups = [view.results.topLevelItem(i).text(0) for i in range(view.results.topLevelItemCount())]
     assert groups == ['Posted in the last 48 hours', 'Open · posted earlier', 'Open leads · date unverified']
+    at += timedelta(days=3)
+    view.render()
+    assert view.results.topLevelItem(0).text(0) == 'Open · posted earlier'
+    assert view.results.topLevelItem(0).childCount() == 2
 
 
 def test_deadline_today_is_open_and_14_days_is_urgent():
@@ -366,6 +372,7 @@ def test_log_failure_keeps_database_results_and_reports_partial(store, monkeypat
 
 
 def test_scout_render_escapes_posting_html_and_keeps_hours_unknown(window):
+    from gui.theme import TOKENS
     item = opportunity()
     item.reason = '<script>bad()</script>'
     item.deadline = (datetime.now(SG) + timedelta(days=30)).date().isoformat()  # Scout greys out Prepare once the real date passes it
@@ -376,6 +383,7 @@ def test_scout_render_escapes_posting_html_and_keeps_hours_unknown(window):
     assert row.text(3) == 'Not stated'
     view.results.setCurrentItem(row)
     assert '<script>bad()</script>' in view.detail.toPlainText()
+    assert TOKENS['info'] in view.detail.toHtml()
     assert view.prepare_btn.isEnabled()
 
 
@@ -759,7 +767,8 @@ def test_lever_epoch_date_is_readable_even_when_the_feed_entry_is_truncated(stor
     assert store.opportunities()[0].description == TEXT
 
 
-def test_latest_scan_keeps_still_open_finds_and_marks_first_sightings(window):
+def test_latest_scan_keeps_still_open_finds_and_marks_first_sightings(window, monkeypatch):
+    monkeypatch.setattr('gui.views.scout_view.datetime', SimpleNamespace(now=lambda _: AT))
     store, page = window.store, 'https://employer.test/jobs/intern-1'
     for _ in range(2):
         report = Scout(store, CFG, reader=FakeReader({ROOT: (ROOT, 'Careers', [page]), page: (page, TEXT, [])}), search=lambda *a: [],
@@ -769,6 +778,50 @@ def test_latest_scan_keeps_still_open_finds_and_marks_first_sightings(window):
     view.history.setCurrentIndex(0)
     view.render()
     assert view.results.topLevelItem(0).child(0).text(0) == 'Data internship'
+
+
+def test_scout_keeps_the_selected_result_and_clears_evidence_on_group_selection(window, monkeypatch):
+    monkeypatch.setattr('gui.views.scout_view.datetime', SimpleNamespace(now=lambda _: AT))
+    first = opportunity()
+    second = opportunity(url='https://employer.test/jobs/intern-2')
+    second.title = 'Zoology internship'
+    for item in (first, second):
+        window.store.save_opportunity(item)
+    view = window.scout_view
+    view.history.setCurrentIndex(1)
+    view.results.setCurrentItem(view.results.topLevelItem(0).child(1))
+    view.render()
+    assert view.selected().id == second.id and second.title in view.detail.toPlainText()
+    view.results.setCurrentItem(view.results.topLevelItem(0))
+    assert 'Select an opportunity' in view.detail.toPlainText()
+    assert not view.prepare_btn.isEnabled() and not view.open_btn.isEnabled()
+
+
+def test_scout_rechecks_deadlines_and_keeps_report_state_in_the_right_profile(window, monkeypatch):
+    at = AT
+    monkeypatch.setattr('gui.views.scout_view.datetime', SimpleNamespace(now=lambda _: at))
+    item = opportunity()
+    window.store.save_opportunity(item)
+    window.store.save_scout_report(dict(id='fixture', profile_name='Default', mode='internships', status='complete',
+        checked=1, started_at=AT.isoformat(), seen_ids=[item.id], new_ids=[], issues=['Coverage note']))
+    view = window.scout_view
+    view.render()
+    assert view.prepare_btn.isEnabled() and 'Coverage note' in view.coverage.toPlainText()
+    prepared = []
+    view.prepare_requested.connect(prepared.append)
+    at += timedelta(days=30)
+    view.prepare()
+    assert not prepared and not view.prepare_btn.isEnabled()
+    assert 'Deadline passed' in view.detail.toPlainText()
+    view.render()
+    assert view.results.topLevelItemCount() == 0
+    view.history.setCurrentIndex(1)
+    assert view.results.topLevelItem(0).text(0) == 'Closed'
+    window.store.save_profile('Second', PROFILE)
+    view.refresh_profiles()
+    view.profiles.setCurrentText('Second')
+    assert 'No scans for this profile yet.' == view.status.text()
+    assert view.coverage.isHidden() and not view.coverage.toPlainText()
 
 
 def test_prepare_application_uses_posting_text(window, monkeypatch):

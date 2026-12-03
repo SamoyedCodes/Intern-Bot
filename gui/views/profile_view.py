@@ -67,6 +67,7 @@ class ProfileView(QWidget):
         self.set_dirty(False)
 
     def set_dirty(self, dirty):
+        self._dirty = dirty
         self.unsaved.setVisible(dirty)
         self.save_btn.setEnabled(dirty)
         missing = [name for key, name in ESSENTIALS.items() if not self.editor.inputs[key].text().strip()]
@@ -114,17 +115,23 @@ class ProfileView(QWidget):
             self.save_named(name)
 
     def save_named(self, name, profile=None):
+        name = name.strip()
         try:
-            if name.strip() in self.store.profiles():
+            if not name or len(name) > 80:
+                raise ValueError("Use a profile name of 1–80 characters.")
+            if name in self.store.profiles():
                 raise ValueError("That profile name already exists.")
-            self.store.save_profile(name, profile or self.editor.profile())
+            current = self.editor.profile() if self._dirty or profile is None else None
+            if self._dirty:
+                self._save(self.profile_names.currentText(), current)
+            self.store.save_profile(name, profile or current)
             self.profile_names.blockSignals(True)
-            self.profile_names.addItem(name.strip())
-            self.profile_names.setCurrentText(name.strip())
+            self.profile_names.addItem(name)
+            self.profile_names.setCurrentText(name)
             self.profile_names.blockSignals(False)
-            self.editor.load_profile(self.store.profiles()[name.strip()])
+            self.editor.load_profile(self.store.profiles()[name])
             self.set_dirty(False)
-            self.notice.notify(f"Profile {name.strip()} created and selected.", "success")
+            self.notice.notify(f"Profile {name} created and selected.", "success")
         except ValueError as exc:
             self.notice.notify(str(exc), "danger")
 

@@ -395,6 +395,16 @@ def test_named_profiles_switch_in_the_editor(window):
     assert view.editor.inputs['skills'].text() == 'Python'
 
 
+@pytest.mark.parametrize('imported', [False, True])
+def test_creating_or_importing_a_profile_keeps_unsaved_edits_to_the_current_one(window, imported):
+    view = window.profile_view
+    view.editor.inputs['skills'].setText('Python')
+    view.save_named('Engineering', ApplicantProfile(skills='R') if imported else None)
+    assert window.store.get('active_profile') == 'Engineering'
+    assert window.store.profiles()['Default'].skills == 'Python'
+    assert view.editor.inputs['skills'].text() == ('R' if imported else 'Python')
+
+
 def test_new_application_uses_saved_settings_and_the_active_profile(window):
     window.store.save_profile('Engineering', ApplicantProfile(skills='Python'))
     window.settings_view.auto_advance.setChecked(False)
@@ -427,6 +437,50 @@ def test_tracker_saves_stage_and_notes(window):
     tracker.save_tracking()
     saved = window.store.get_run(run.id)
     assert saved.notes == 'Follow up next week' and saved.pipeline == 'interviewing' and saved.submitted_at
+
+
+def test_starting_an_application_preserves_tracking_edits_before_the_timer_fires(window, monkeypatch):
+    view = window.tasks_view
+    started = capture_starts(view, monkeypatch)
+    run = ApplicationRun(job_url=URL, company='Example')
+    view.add_task(run)
+    view.notes.setPlainText('Follow up next week')
+    view.stage.setCurrentIndex(view.stage.findData('archived'))
+    view.start_all_tasks()
+    assert not started and not view._queue
+    assert window.store.get_run(run.id).pipeline == 'archived'
+    view.stage.setCurrentIndex(view.stage.findData('saved'))
+    view.description.setPlainText('Use the technology team posting')
+    view.start_selected()
+    assert started[0][0].notes == 'Follow up next week'
+    assert started[0][0].job_description == 'Use the technology team posting'
+
+
+def test_receipt_progress_keeps_pending_notes_and_displays_the_new_stage(window):
+    view = window.tasks_view
+    run = ApplicationRun(job_url=URL, company='Example')
+    view.add_task(run)
+    view.notes.setPlainText('Follow up next week')
+    confirmed = run.model_copy(update={'pipeline': 'applied', 'submitted_by_user': True})
+    window.store.save_run(confirmed)
+    view.on_progress(confirmed)
+    assert view.stage.currentData() == 'applied'
+    assert view.notes.toPlainText() == window.store.get_run(run.id).notes == 'Follow up next week'
+
+
+def test_importing_applications_keeps_the_active_run_running(window, monkeypatch, tmp_path):
+    view = window.tasks_view
+    capture_starts(view, monkeypatch)
+    run = ApplicationRun(job_url=URL)
+    view.add_task(run)
+    view.start_selected()
+    window.store.save_run(run)
+    path = tmp_path / 'applications.csv'
+    path.write_text('role,job_url\nResearch Intern,https://jobs.lever.co/example/2\n')
+    monkeypatch.setattr(tasks_module.QFileDialog, 'getOpenFileName', lambda *_: (str(path), ''))
+    view.import_file()
+    assert len(view.tasks) == 2 and view._active_id == run.id
+    assert view.selected().status == window.store.get_run(run.id).status == 'running'
 
 
 def test_cloud_assistant_requires_consent(window):
@@ -516,6 +570,7 @@ def test_desktop_workflow_pauses_asks_and_reaches_review_without_submitting(wind
     run = ApplicationRun(job_url=url, company='Fixture', profile_snapshot=profile, browser='firefox')
     assert not run.approved_review
     view.add_task(run)
+    view.show_page(2)  # the List inspector
     view.table.selectRow(0)
     window.show()
     app.processEvents()
@@ -647,6 +702,7 @@ def test_review_shows_the_filled_values_and_approve_sends_exactly_that(window, m
     from gui.views.application_dialogs import ReviewDialog
     from core.automation.review import review_values
     view = window.tasks_view
+    view.show_page(2)  # the List inspector
     started = capture_starts(view, monkeypatch)
     window.store.save_answer(ApprovedAnswer(id='ai', question='Graduation year', value='2027', origin='ai', scope='global'))
     run = ready_run()
@@ -699,8 +755,27 @@ def test_an_unconfirmed_send_offers_receipt_checks_never_a_second_send(window, m
     assert started == [] and not run.approved_review
 
 
+@pytest.mark.parametrize('change', ['receipt', 'field'])
+def test_a_stale_review_cannot_approve_the_current_application(window, monkeypatch, change):
+    view = window.tasks_view
+    started = capture_starts(view, monkeypatch)
+    reviewed = ready_run()
+    view.add_task(reviewed)
+    current = reviewed.model_copy(deep=True)
+    if change == 'receipt':
+        current.submitted_by_user = True
+        current.pipeline = 'applied'
+    else:
+        current.fields['s:first'].value = 'Grace'
+    window.store.save_run(current)
+    view.approve_and_send(reviewed)
+    assert not started
+    assert window.store.get_run(current.id) == current
+
+
 def test_replace_link_offers_the_listings_applications_and_restarts_on_the_choice(window, monkeypatch):
     view = window.tasks_view
+    view.show_page(2)  # the List inspector
     started = capture_starts(view, monkeypatch)
     run = ApplicationRun(job_url='https://careers.acme.test/jobs/1', status='needs_input', interventions=[
         InterventionRequest(kind='link', message='More than one', options=['https://jobs.lever.co/acme/1', 'https://jobs.lever.co/acme/2'])])
@@ -760,8 +835,9 @@ def test_an_unsupported_site_offers_teaching_and_a_draft_recipe_offers_review(wi
 def test_board_fits_supported_windows_and_keeps_secondary_actions_available(window, size, state):
     from PySide6.QtWidgets import QScrollArea
     view = window.tasks_view
+    view.show_page(2)  # the List inspector
     run = ready_run() if state == 'ready' else ApplicationRun(job_url=URL, status='needs_input',
-        interventions=[InterventionRequest(kind='answer', question='When are you available?', message='Confirm your availability.')])
+        interventions=[InterventionRequest(kind='answer', question='When are you available? ' * 35, message='Confirm your availability.')])
     view.add_task(run)
     window.resize(*size)
     window.show()
@@ -773,6 +849,8 @@ def test_board_fits_supported_windows_and_keeps_secondary_actions_available(wind
     scroll = view.detail_body.parentWidget().parentWidget().parentWidget()
     assert isinstance(scroll, QScrollArea)
     assert scroll.widget().width() <= scroll.viewport().width()
+    primary = visible_actions[0]
+    assert scroll.viewport().rect().contains(primary.rect().translated(primary.mapTo(scroll.viewport(), primary.rect().topLeft())))
     assert view.d_status.width() > 100
     total = sum(view.table.columnWidth(i) for i in range(view.table.columnCount()) if not view.table.isColumnHidden(i))
     assert total <= view.table.viewport().width() + 2

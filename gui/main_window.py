@@ -2,8 +2,8 @@ from core.automation.assistant import DEFAULT_PROVIDER, PROVIDERS, ai_config, en
 from core.automation.models import site_key
 from core.storage.local_store import LocalStore
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication, QKeySequence
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QGuiApplication, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from gui.theme import DARK, form_layout, MessageBar, button, card, dot_icon, label, shortcut, station_heading
+from gui.theme import form_layout, MessageBar, button, card, label, line_icon, mark_icon, shortcut, station_heading
 from gui.shortcuts import install_edit_shortcuts
 from gui.views.application_dialogs import AnswersView
 from gui.views.assistant_dialog import AssistWorker
@@ -72,11 +72,6 @@ class SettingsView(QWidget):
         box.addWidget(label("Reused for the question and every wording matched to it, within the answer's scope, profile and country.", "caption"))
         for checkbox in (self.auto_advance, self.reuse_answers):
             checkbox.toggled.connect(self.save_options)
-        box.addWidget(label("Orbit chart", "section"))
-        self.crew_motion = QCheckBox("Animate the orbit chart and camera")
-        self.crew_motion.setChecked(bool(self.store.get("crew_motion", True)))
-        self.crew_motion.toggled.connect(lambda value: self.store.put("crew_motion", value))
-        box.addWidget(self.crew_motion)
         box.addStretch()
         add_page("Automation", frame)
 
@@ -246,6 +241,15 @@ class SettingsView(QWidget):
         self.notice.notify("Key saved to the system keychain.", "success")
 
 
+RAIL_ICONS = (
+    '<path d="M4 13.5 6.2 6.6A2 2 0 0 1 8.1 5.2h7.8a2 2 0 0 1 1.9 1.4L20 13.5"/><path d="M4 13.5V17a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3.5h-4.5a3.5 3.5 0 0 1-7 0z"/>',
+    '<circle cx="12" cy="8.5" r="3.5"/><path d="M5 19.5c1.2-3.4 3.8-5 7-5s5.8 1.6 7 5"/>',
+    '<path d="M4.5 6.5a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-4.5 3.5z"/><path d="M9 9h6M9 12h4"/>',
+    '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
+    '<circle cx="12" cy="12" r="8"/><path d="m15.2 8.8-2 4.4-4.4 2 2-4.4z"/>',
+)
+
+
 class MainWindow(QMainWindow):
     PAGES = ("Applications", "Profile", "Answers", "Settings", "Scout")
 
@@ -261,7 +265,7 @@ class MainWindow(QMainWindow):
         shell = QWidget()
         shell.setObjectName("appShell")
         self.setCentralWidget(shell)
-        root = QVBoxLayout(shell)
+        root = QHBoxLayout(shell)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
@@ -281,74 +285,85 @@ class MainWindow(QMainWindow):
         self.tasks_view.changed.connect(self.update_status)
         self.tasks_view.open_profile.connect(self.open_profile_section)
         self.profile_view.saved.connect(self.tasks_view.adopt_profile)
-        QGuiApplication.styleHints().colorSchemeChanged.connect(lambda *_: self.tasks_view.render())
+        QGuiApplication.styleHints().colorSchemeChanged.connect(lambda *_: (self.paint_rail(), self.update_status(), self.tasks_view.render()))
         for index in range(len(self.PAGES)):
             shortcut(f"Ctrl+{index + 1}", self, lambda i=index: self._select_nav(i))
         shortcut(QKeySequence.New, self, lambda: (self._select_nav(0), self.tasks_view.focus_paste()))
-        shortcut(QKeySequence.Find, self, lambda: (self._select_nav(0), self.tasks_view.search.setFocus()))
+        shortcut(QKeySequence.Find, self, lambda: (self._select_nav(0), self.tasks_view.show_page(2), self.tasks_view.search.setFocus()))
         shortcut("Ctrl+R", self, lambda: (self._select_nav(0), self.tasks_view.primary_action()))
         self._select_nav(0)
         self.update_status()
         self.tasks_view.table.setFocus()
 
     def _build_navigation(self):
-        strip = QFrame()
-        strip.setObjectName("navigation")
-        row = QHBoxLayout(strip)
-        row.setContentsMargins(22, 7, 22, 7)
-        row.setSpacing(5)
-        brand = QLabel("Intern-Bot")
-        brand.setObjectName("brand")
-        row.addWidget(brand)
-        row.addSpacing(20)
+        """A 64 px icon rail: the mark, five destinations with their badges, and the engine's state at the foot."""
+        rail = QFrame()
+        rail.setObjectName("rail")
+        rail.setFixedWidth(64)
+        column = QVBoxLayout(rail)
+        column.setContentsMargins(12, 18, 12, 16)
+        column.setSpacing(8)
+        self.brand = QLabel()
+        self.brand.setAlignment(Qt.AlignCenter)
+        self.brand.setAccessibleName("Intern-Bot")
+        self.brand.setToolTip("Intern-Bot")
+        column.addWidget(self.brand)
+        column.addSpacing(18)
         for index, text in enumerate(self.PAGES):
-            nav = button(text)
-            nav.setObjectName("navButton")
+            nav = QPushButton()
+            nav.setObjectName("railButton")
+            nav.setFixedSize(40, 40)
+            nav.setIconSize(QSize(22, 22))
             nav.setCheckable(True)
+            nav.setCursor(Qt.PointingHandCursor)
+            nav.setAccessibleName(text)
             nav.setToolTip(f"{text} (⌘{index + 1})")
             nav.clicked.connect(lambda checked=False, i=index: self._select_nav(i))
-            row.addWidget(nav)
+            column.addWidget(nav)
             self.nav_buttons.append(nav)
             if text in ("Applications", "Scout"):
-                badge = QLabel()
-                badge.setObjectName("navBadge")
+                badge = QLabel(nav)
+                badge.setObjectName("navBadge" if index == 0 else "navDot")  # a count of what needs you; Scout only flags an issue
                 badge.setAlignment(Qt.AlignCenter)
+                badge.move(24, 0)
                 badge.hide()
-                row.addWidget(badge, 0, Qt.AlignVCenter)
                 if index == 0:
                     self.badge = badge
                 else:
                     self.scout_badge = badge
-        row.addStretch()
+        column.addStretch()
         self.status_dot = QLabel()
-        self.status_text = label(wrap=False)
-        self.status_text.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Preferred)
-        self.status_text.setMaximumWidth(250)
-        row.addWidget(self.status_dot)
-        row.addWidget(self.status_text)
-        return strip
+        self.status_dot.setAlignment(Qt.AlignCenter)
+        self.status_text = self.status_dot  # the words live in its tooltip and accessible name; Applications shows them in full
+        column.addWidget(self.status_dot)
+        self.paint_rail()
+        return rail
+
+    def paint_rail(self):
+        self.brand.setPixmap(mark_icon("question", "text", 30))
+        for nav, path in zip(self.nav_buttons, RAIL_ICONS):
+            icon = line_icon(path, "text2", 22)
+            icon.addPixmap(line_icon(path, "text", 22).pixmap(22, 22), QIcon.Normal, QIcon.On)
+            nav.setIcon(icon)
 
     def update_status(self):
         view = self.tasks_view
         needs = sum(status_meta(run)[2] == "Needs you" for run in view.tasks)
         self.badge.setText(str(needs))
+        self.badge.adjustSize()
+        self.badge.move(self.nav_buttons[0].width() - self.badge.width(), 0)  # inside the button's corner, which clips it
         self.badge.setVisible(bool(needs))
         self.nav_buttons[0].setAccessibleName(f"Applications, {needs} need you" if needs else "Applications")
-        active = next((run for run in view.tasks if run.id == view._active_id), None)
-        if active:
-            tone = "info"
-            text = f"Running · {active.company or site_key(active.job_url)}" + (f" · {len(view._queue)} queued" if view._queue else "")
-        elif needs:
-            tone, text = "warning", f"{needs} {'needs' if needs == 1 else 'need'} you"
-        else:
-            tone, text = "neutral", "Idle"
-        self.status_dot.setPixmap(dot_icon(tone, DARK).pixmap(16, 16))  # the navigation strip is navy in both appearances
-        self.status_text.setToolTip(text)
-        self.status_text.setText(self.status_text.fontMetrics().elidedText(text, Qt.ElideRight, 245))
+        kind, tone, text = view.engine()
+        if kind != "running" and needs:
+            kind, tone, text = "question", "needs", f"{needs} {'needs' if needs == 1 else 'need'} you"
+        self.status_dot.setPixmap(mark_icon(kind, tone, 18))
+        self.status_dot.setToolTip(text)
+        self.status_dot.setAccessibleName(f"Engine: {text}")
 
     def scout_attention(self, text):
         nav = self.nav_buttons[self.PAGES.index("Scout")]
-        self.scout_badge.setText("!")
+        self.scout_badge.setText("")
         self.scout_badge.setVisible(bool(text))
         nav.setToolTip(text or f"Scout (⌘{self.PAGES.index('Scout') + 1})")
         nav.setAccessibleName(f"Scout, {text}" if text else "Scout")

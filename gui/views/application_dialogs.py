@@ -297,7 +297,7 @@ class QuestionCard(QFrame):
     """One open question: the employer's wording, an answer in the form's own control type, and how widely it is remembered."""
     changed = Signal()
 
-    def __init__(self, question, request, members=(), known=(), employer="", draft=None, editable=False, value="", reuse=True):
+    def __init__(self, question, request, members=(), known=(), employer="", draft=None, editable=False, value="", reuse=True, title=True, menu=False):
         """value: what the card starts from (the form's own value, or the saved answer it didn't take); for a checklist, its ticked members."""
         super().__init__()
         self.setObjectName("card")
@@ -317,11 +317,11 @@ class QuestionCard(QFrame):
             self.wording.setPlaceholderText("The form's exact question")
             self.wording.textChanged.connect(lambda *_: self.changed.emit())
             layout.addWidget(self.wording)
-        else:
-            title = label(question, "question")
-            title.setTextFormat(Qt.PlainText)
-            title.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            layout.addWidget(title)
+        elif title:
+            wording = label(question, "question")
+            wording.setTextFormat(Qt.PlainText)
+            wording.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            layout.addWidget(wording)
         notes = ["Required" if self.required else "Optional"] if request else []
         if request and request.message and request.message != UNANSWERED:
             notes.append(request.message)
@@ -412,23 +412,33 @@ class QuestionCard(QFrame):
         row.setContentsMargins(0, 4, 0, 0)
         row.setSpacing(8)
         row.addWidget(label("Remember for", "caption", wrap=False))
-        segments = QFrame()
-        segments.setObjectName("segments")
-        segments.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
-        segment_row = QHBoxLayout(segments)
-        segment_row.setContentsMargins(3, 3, 3, 3)
-        segment_row.setSpacing(2)
-        for index, (_, text, tip) in enumerate(SCOPES):
-            choice = button(text, variant="segment", tip=tip.format(employer=employer))
-            choice.setCheckable(True)
-            self.scopes.addButton(choice, index)
-            segment_row.addWidget(choice)
-        row.addWidget(segments)
-        row.addStretch()
         # A question asked again because this form wouldn't take (or already holds something other than) your saved answer
         # wants this form's own wording, so the correction starts with this application and leaves the saved answer for other forms.
         revision = bool(request and request.message not in ("", UNANSWERED) and value not in ("", False, []))
-        self.scopes.button(0 if self.declaration or revision or not STABLE_FACT.search(question) else 2).setChecked(True)
+        start = 0 if self.declaration or revision or not STABLE_FACT.search(question) else 2
+        self.scope_menu = None
+        if menu:  # a narrow panel: the three choices as a pop-up menu instead of segments
+            self.scope_menu = QComboBox()
+            for index, (_, text, tip) in enumerate(SCOPES):
+                self.scope_menu.addItem(text)
+                self.scope_menu.setItemData(index, tip.format(employer=employer), Qt.ToolTipRole)
+            self.scope_menu.setCurrentIndex(start)
+            row.addWidget(self.scope_menu, 1)
+        else:
+            segments = QFrame()
+            segments.setObjectName("segments")
+            segments.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
+            segment_row = QHBoxLayout(segments)
+            segment_row.setContentsMargins(3, 3, 3, 3)
+            segment_row.setSpacing(2)
+            for index, (_, text, tip) in enumerate(SCOPES):
+                choice = button(text, variant="segment", tip=tip.format(employer=employer))
+                choice.setCheckable(True)
+                self.scopes.addButton(choice, index)
+                segment_row.addWidget(choice)
+            self.scopes.button(start).setChecked(True)
+            row.addWidget(segments)
+            row.addStretch()
         # With answer reuse off, only this application's own answers are used; any wider scope would be saved and then ignored.
         self.scope_row.setVisible(not self.declaration and reuse)
         layout.addWidget(self.scope_row)
@@ -450,7 +460,7 @@ class QuestionCard(QFrame):
             self.file.setText(path)
 
     def scope(self):
-        return "application" if self.declaration or not self.reuse else SCOPES[max(self.scopes.checkedId(), 0)][0]
+        return "application" if self.declaration or not self.reuse else SCOPES[self.scope_menu.currentIndex() if self.scope_menu else max(self.scopes.checkedId(), 0)][0]
 
     def answer(self):
         """("same", id), ("checklist", {question: ticked}), ("value", value, omit), ("invalid", reason), or None while unanswered."""
@@ -472,6 +482,139 @@ class QuestionCard(QFrame):
         return ("value", value, False) if value else None
 
 
+class QuestionForm(QWidget):
+    """Every question one application is blocked on, as cards in the form's own control types; save() stores them
+    the one way the app saves answers, from the answer dialog, the Up next hero or the application page."""
+    changed = Signal()
+
+    def __init__(self, store, run, notify, draft=None, only=None, titles=True, menu=False):
+        """only: the questions to show (default: all of them); titles=False leaves the wording to a heading beside the form;
+        menu=True fits a narrow panel (scope as a pop-up menu)."""
+        super().__init__()
+        self.setObjectName("answers")
+        self.store, self.run, self.notify = store, run, notify
+        name = run.company or site_key(run.job_url)
+        self.groups, self.pending = self.grouped(run)
+        self.answered = set()
+        known = applicable(store.answers(), run.profile_snapshot or ApplicantProfile(), run)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 6, 0)
+        column.setSpacing(12)
+        self.cards = []
+        for question in (only if only is not None else self.pending) or [""]:
+            members = self.groups.get(question, [])
+            card = QuestionCard(question, self.request(members[0] if members else question), members, known, name,
+                                draft, editable=not self.pending, reuse=run.reuse_answers,
+                                value=[m for m in members if self.held(m) is True] if members else self.held(question), title=titles, menu=menu)
+            card.changed.connect(self.changed)
+            column.addWidget(card)
+            self.cards.append(card)
+        column.addStretch()
+        # Saved answers can be paragraphs; size the lists by a short width, not their longest item, or the form outgrows the screen.
+        # Before a scroll area measures the cards: a combo caches that first minimum width through later policy changes.
+        for combo in self.findChildren(QComboBox):
+            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+            combo.setMinimumContentsLength(10 if menu else 30 if titles else 18)
+
+    @staticmethod
+    def grouped(run):
+        """(checklists, open questions). A form's tick-all-that-apply list arrives as one checkbox per option
+        ("Question — Option"); it is asked as one checklist."""
+        prefix = lambda q: q.rsplit(" — ", 1)[0]
+        boxes = [i.question for i in run.interventions if i.field_kind == "checkbox" and " — " in i.question]
+        groups = {}
+        for q in dict.fromkeys(boxes):
+            groups.setdefault(prefix(q), []).append(q)
+        groups = {k: v for k, v in groups.items() if len(v) > 1}
+        return groups, list(dict.fromkeys(prefix(q) if " — " in q and prefix(q) in groups else q for i in run.interventions if (q := i.question)))
+
+    @staticmethod
+    def questions_of(run):
+        return QuestionForm.grouped(run)[1]
+
+    def card_for(self, question):
+        return next((c for c in self.cards if question and c.question in (question, question.rsplit(" — ", 1)[0])), None)
+
+    def request(self, question):
+        question = normalized(question)
+        asked = [i for i in self.run.interventions if i.question and normalized(i.question) == question]
+        # A radio group asks once per button; the one the form holds against your answer describes the question.
+        return next((i for i in asked if i.kind == "conflict"), asked[0] if asked else None)
+
+    def held(self, question):
+        """What the form holds for this question, else the saved answer it didn't take; a radio group reports it on any of its buttons."""
+        question = normalized(question)
+        return next((i.value for i in self.run.interventions if i.question and normalized(i.question) == question and i.value not in ("", False)), "")
+
+    def unanswered_required(self):
+        """Required questions still open, counting ones this form doesn't show (the hero shows one at a time)."""
+        shown = {normalized(c.question) for c in self.cards}
+        hidden = [q for q in self.pending if normalized(q) not in shown and normalized(q) not in self.answered
+                  and (r := self.request(self.groups.get(q, [q])[0])) and r.required]
+        return [c for c in self.cards if c.required and c.answer() is None] + hidden
+
+    def save(self, reveal=lambda card: None):
+        """Store every answered card. True once no required question is open, so the application can continue."""
+        for card in self.cards:
+            if (answer := card.answer()) and answer[0] == "invalid":
+                reveal(card)
+                self.notify(f"{answer[1]} ({card.question})", "warning")
+                return False
+        saved = 0
+        for card in self.cards:
+            answer = card.answer()
+            question = card.wording.text().strip() if card.wording else card.question
+            if answer is None or not question:
+                continue
+            if answer[0] == "same":
+                existing = next(a for a in self.store.answers() if a.id == answer[1])
+                existing.variants.append(question)
+                self.store.save_answer(existing)
+            elif answer[0] == "checklist":
+                for member, ticked in answer[1].items():
+                    self.store_answer(member, ticked, scope=card.scope())
+            else:
+                self.store_answer(question, answer[1], answer[2], card.scope())
+            self.answered.add(normalized(question))
+            saved += 1
+        left = self.unanswered_required()
+        if not saved and (left or not self.pending):
+            self.notify("Answer a question first." if self.pending else "Enter the exact question and its answer first.", "warning")
+            return False
+        if left:
+            if isinstance(left[0], QuestionCard):
+                reveal(left[0])
+            self.notify(f"Saved {saved} answer{'s' if saved > 1 else ''}. {len(left)} required question{'s' if len(left) > 1 else ''} still need{'' if len(left) > 1 else 's'} an answer.", "warning")
+            return False
+        if not self.pending:
+            self.notify("Answer saved. It applies the next time a form asks this question.", "success")
+            return False
+        # An optional question left empty is left blank on purpose, or the application would stop for it again.
+        for card in self.cards:
+            if card.answer() is None:
+                for question in card.members or [card.question]:
+                    self.store_answer(question, "", omit=True)
+        return True
+
+    def store_answer(self, question, value, omit=False, scope="application"):
+        key = self.run.id if scope == "application" else employer_key(self.run.job_url) if scope == "employer" else ""
+        country = self.run.profile_snapshot.country if self.run.profile_snapshot else ""
+        answer = ApprovedAnswer(question=question, profile_name=self.run.profile_name, value=value, scope=scope, scope_key=key, country=country, omit=omit)
+        for existing in self.store.answers():
+            if not (asks(existing, question) and existing.profile_name == self.run.profile_name and existing.scope == scope and existing.scope_key == key and existing.country == country):
+                continue
+            if normalized(existing.question) == normalized(question):
+                # Editing the same scoped answer replaces it (and any duplicate of it) instead of creating a conflict.
+                self.store.delete_answer(existing.id)
+                answer.id, answer.question = existing.id, existing.question
+                answer.variants = list(dict.fromkeys([*answer.variants, *existing.variants]))
+            else:
+                # This wording now has its own answer; the answer it was linked to keeps its value for its other wordings.
+                existing.variants = [v for v in existing.variants if normalized(v) != normalized(question)]
+                self.store.save_answer(existing)
+        self.store.save_answer(answer)
+
+
 class RunDetailsDialog(QDialog):
     """Every question an application is blocked on, in one scrolling form; saving them resumes it."""
 
@@ -482,16 +625,6 @@ class RunDetailsDialog(QDialog):
         name = run.company or site_key(run.job_url)
         self.setWindowTitle(f"Answer questions — {name}")
         self.resize(820, 760)
-        # A form's tick-all-that-apply list arrives as one checkbox per option ("Question — Option"); ask it as one checklist.
-        prefix = lambda q: q.rsplit(" — ", 1)[0]
-        boxes = [i.question for i in run.interventions if i.field_kind == "checkbox" and " — " in i.question]
-        self.groups = {}
-        for q in dict.fromkeys(boxes):
-            self.groups.setdefault(prefix(q), []).append(q)
-        self.groups = {k: v for k, v in self.groups.items() if len(v) > 1}
-        self.pending = list(dict.fromkeys(prefix(q) if " — " in q and prefix(q) in self.groups else q
-                                          for i in run.interventions if (q := i.question)))
-        self.answered = set()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
@@ -502,26 +635,10 @@ class RunDetailsDialog(QDialog):
                                "stable facts start at every application, this job's specifics at this application. "
                                "Optional questions you leave empty are left blank on the form.", "caption"))
 
-        known = applicable(store.answers(), run.profile_snapshot or ApplicantProfile(), run)
-        cards = QWidget()
-        column = QVBoxLayout(cards)
-        column.setContentsMargins(0, 0, 6, 0)
-        column.setSpacing(12)
-        self.cards = []
-        for question in self.pending or [""]:
-            members = self.groups.get(question, [])
-            card = QuestionCard(question, self.request(members[0] if members else question), members, known, name,
-                                self.draft_answer, editable=not self.pending, reuse=run.reuse_answers,
-                                value=[m for m in members if self.held(m) is True] if members else self.held(question))
-            card.changed.connect(self.update_progress)
-            column.addWidget(card)
-            self.cards.append(card)
-        column.addStretch()
-        # Saved answers can be paragraphs; size the lists by a short width, not their longest item, or the dialog outgrows the screen.
-        # Before setWidget: it measures the cards, and a combo caches that first minimum width through later policy changes.
-        for combo in cards.findChildren(QComboBox):
-            combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            combo.setMinimumContentsLength(30)
+        self.notice = MessageBar()
+        cards = self.form = QuestionForm(store, run, self.notice.notify, self.draft_answer)
+        self.cards, self.pending = cards.cards, cards.pending
+        cards.changed.connect(self.update_progress)
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -530,10 +647,9 @@ class RunDetailsDialog(QDialog):
         # With no horizontal scrollbar, a viewport narrower than the cards clips their right edge (wording, combo arrows); stop the dialog shrinking there.
         self.scroll.setMinimumWidth(cards.minimumSizeHint().width() + self.scroll.verticalScrollBar().sizeHint().width())
         layout.addWidget(self.scroll, 1)
-        target = next((c for c in self.cards if focus and c.question in (focus, focus.rsplit(" — ", 1)[0])), None)
+        target = cards.card_for(focus)
         if target:
             QTimer.singleShot(0, lambda: self.scroll.ensureWidgetVisible(target))
-        self.notice = MessageBar()
         layout.addWidget(self.notice)
 
         self.report_toggle = QToolButton()
@@ -582,19 +698,8 @@ class RunDetailsDialog(QDialog):
         layout.addWidget(buttons)
         self.update_progress()
 
-    def request(self, question):
-        question = normalized(question)
-        asked = [i for i in self.run.interventions if i.question and normalized(i.question) == question]
-        # A radio group asks once per button; the one the form holds against your answer describes the question.
-        return next((i for i in asked if i.kind == "conflict"), asked[0] if asked else None)
-
-    def held(self, question):
-        """What the form holds for this question, else the saved answer it didn't take; a radio group reports it on any of its buttons."""
-        question = normalized(question)
-        return next((i.value for i in self.run.interventions if i.question and normalized(i.question) == question and i.value not in ("", False)), "")
-
     def unanswered_required(self):
-        return [c for c in self.cards if c.required and c.answer() is None]
+        return self.form.unanswered_required()
 
     def update_progress(self):
         if not self.pending:
@@ -614,62 +719,11 @@ class RunDetailsDialog(QDialog):
 
     def save_answers(self):
         """Save every answered question; continue the application once no required question is left open."""
-        for card in self.cards:
-            if (answer := card.answer()) and answer[0] == "invalid":
-                self.scroll.ensureWidgetVisible(card)
-                self.notice.notify(f"{answer[1]} ({card.question})", "warning")
-                return
-        saved = 0
-        for card in self.cards:
-            answer = card.answer()
-            question = card.wording.text().strip() if card.wording else card.question
-            if answer is None or not question:
-                continue
-            if answer[0] == "same":
-                existing = next(a for a in self.store.answers() if a.id == answer[1])
-                existing.variants.append(question)
-                self.store.save_answer(existing)
-            elif answer[0] == "checklist":
-                for member, ticked in answer[1].items():
-                    self.store_answer(member, ticked, scope=card.scope())
-            else:
-                self.store_answer(question, answer[1], answer[2], card.scope())
-            self.answered.add(normalized(question))
-            saved += 1
-        left = self.unanswered_required()
-        if not saved and (left or not self.pending):
-            self.notice.notify("Answer a question first." if self.pending else "Enter the exact question and its answer first.", "warning")
-            return
-        if left:
-            self.scroll.ensureWidgetVisible(left[0])
-            self.notice.notify(f"Saved {saved} answer{'s' if saved > 1 else ''}. {len(left)} required question{'s' if len(left) > 1 else ''} still need{'' if len(left) > 1 else 's'} an answer.", "warning")
-        elif self.pending:
-            # An optional question left empty is left blank on purpose, or the application would stop for it again.
-            for card in self.cards:
-                if card.answer() is None:
-                    for question in card.members or [card.question]:
-                        self.store_answer(question, "", omit=True)
+        if self.form.save(self.scroll.ensureWidgetVisible):
             self.accept()  # Every required question is answered: carry on without a separate Resume step.
-        else:
-            self.notice.notify("Answer saved. It applies the next time a form asks this question.", "success")
 
     def store_answer(self, question, value, omit=False, scope="application"):
-        key = self.run.id if scope == "application" else employer_key(self.run.job_url) if scope == "employer" else ""
-        country = self.run.profile_snapshot.country if self.run.profile_snapshot else ""
-        answer = ApprovedAnswer(question=question, profile_name=self.run.profile_name, value=value, scope=scope, scope_key=key, country=country, omit=omit)
-        for existing in self.store.answers():
-            if not (asks(existing, question) and existing.profile_name == self.run.profile_name and existing.scope == scope and existing.scope_key == key and existing.country == country):
-                continue
-            if normalized(existing.question) == normalized(question):
-                # Editing the same scoped answer replaces it (and any duplicate of it) instead of creating a conflict.
-                self.store.delete_answer(existing.id)
-                answer.id, answer.question = existing.id, existing.question
-                answer.variants = list(dict.fromkeys([*answer.variants, *existing.variants]))
-            else:
-                # This wording now has its own answer; the answer it was linked to keeps its value for its other wordings.
-                existing.variants = [v for v in existing.variants if normalized(v) != normalized(question)]
-                self.store.save_answer(existing)
-        self.store.save_answer(answer)
+        self.form.store_answer(question, value, omit, scope)
 
 
 class ReviewDialog(QDialog):

@@ -4,7 +4,7 @@
 
 ## Platform
 
-Native macOS desktop. PySide6 widgets and QSS host an embedded local Three.js scene.
+Native macOS desktop. PySide6 widgets and QSS, with the Nunito font bundled; form pages are painted with QPainter from read-back fields.
 
 ## Users
 
@@ -20,14 +20,14 @@ Everything runs locally and the user stays in control of submission. Field value
 
 ## Operating Context
 
-- Main areas: Applications (list, detail, run queue), Scout (daily scans, verified postings), Profile, Answers, Settings.
+- Main areas: Applications (Up next, an application page, List with the run queue), Scout (daily scans, verified postings), Profile, Answers, Settings.
 - Application states include Queued, In progress, Needs your answer, Ready for review, Submitted by you, Interviewing, Offer, Closed; teach flows for unsupported sites.
 - Keyboard-driven: ⌘N new application, ⌘R run, ⌘S save profile, ⌘5 Scout.
 - Follows macOS light and dark appearance.
 
 ## Capabilities and Constraints
 
-- Native Qt controls handle every application action. WebGL visualizes the same records and has a still-image fallback.
+- Native Qt controls handle every application action. Drawn form pages show only fields Intern-Bot read back.
 - Employer logins via 1Password CLI, scoped to the employer tenant; API keys and the vault token stay in the macOS keychain.
 - Optional automatic account creation saves the login first, accepts required signup terms, and leaves marketing unchecked. Email verification, CAPTCHA, MFA and ambiguous account forms require the user.
 - Optional AI providers (local, Claude, OpenAI, Gemini, DeepSeek, OpenAI-compatible). For matching and for organising the answer library an AI sees question wording and profile field names and replies with which saved answer or field to use; values are looked up on the Mac. Personal and legal questions are pointer-only, consents are never sent.
@@ -39,7 +39,7 @@ Name: Intern-Bot. Voice: plain, factual, second person, no hype ("Answer 1 quest
 
 ## Evidence on Hand
 
-- Native screenshots with fictional records are in `docs/design/`. The approved interactive prototype lives in `docs/design-drafts/crew/`.
+- Native screenshots with fictional records are in `docs/design/`. The approved interactive prototype lives in `docs/design-drafts/upnext/`.
 - No real users, testimonials or metrics; do not invent them.
 
 ## Product Principles

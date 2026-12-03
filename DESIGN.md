@@ -1,149 +1,150 @@
 ---
 name: "Intern-Bot"
-description: "A native application desk where every application is a planet in one orbit chart, beside a queue and a record-level decision inspector."
+description: "A native application desk that opens on what needs you next: one application answered or approved in a hero over its own form, shelves of the rest, and a List for bulk work."
 colors:
-  bg: "#eef0f6"
-  surface: "#fbfcff"
-  surface2: "#e2e6f1"
-  border: "#b3bad2"
-  text: "#11173a"
-  text2: "#394267"
-  text3: "#4f587d"
-  accent: "#ffb347"
-  accent-hover: "#f5a433"
-  on-accent: "#1d1405"
-  focus: "#2b46c4"
-  selection: "#d9dff5"
-  ready: "#11173a"
+  bg: "#fafafa"
+  surface: "#ffffff"
+  surface2: "#f4f4f5"
+  border: "#d4d4d8"
+  text: "#18181b"
+  text2: "#52525b"
+  text3: "#63636e"
+  accent: "#18181b"
+  accent-hover: "#3f3f46"
+  on-accent: "#fafafa"
+  focus: "#18181b"
+  selection: "#e4e4e7"
+  ready: "#18181b"
   info: "#2453c4"
   warning: "#965100"
   danger: "#b1243a"
   success: "#1d7449"
-  neutral: "#535c82"
-  panel: "#141b40"
-  panel-text: "#eef0fa"
-  panel-muted: "#b9c0e0"
-  panel-button: "#ffb347"
-  panel-line: "#39437c"
-  panel-inset: "#222a5a"
-  sky: "#0f1532"
-  bg-dark: "#0a0e22"
-  surface-dark: "#121838"
-  surface2-dark: "#1b2250"
-  border-dark: "#3a4479"
-  text-dark: "#eef0fa"
-  text2-dark: "#c3cae6"
-  text3-dark: "#a4acd0"
-  accent-dark: "#ffb347"
-  accent-hover-dark: "#ffc670"
-  focus-dark: "#ffd596"
-  selection-dark: "#2b3570"
-  ready-dark: "#ffffff"
-  info-dark: "#6fb6ff"
-  warning-dark: "#ffb347"
-  danger-dark: "#ff9a9a"
-  success-dark: "#7ee0a8"
-  neutral-dark: "#8f98c2"
-  panel-dark: "#161d45"
-  panel-line-dark: "#3d4884"
-  panel-inset-dark: "#232c60"
-  orbit-chalk: "#eef0fa"
-  orbit-sun: "#ffd596"
+  neutral: "#63636e"
+  needs: "#f59e0b"
+  needs-fill: "#fff7ea"
+  seg-on: "#ffffff"
+  hover: "#f4f4f5"
+  bg-dark: "#09090b"
+  surface-dark: "#18181b"
+  surface2-dark: "#27272a"
+  border-dark: "#3f3f46"
+  text-dark: "#fafafa"
+  text2-dark: "#a1a1aa"
+  text3-dark: "#8f8f99"
+  accent-dark: "#fafafa"
+  accent-hover-dark: "#d4d4d8"
+  on-accent-dark: "#09090b"
+  focus-dark: "#fafafa"
+  selection-dark: "#3f3f46"
+  ready-dark: "#fafafa"
+  info-dark: "#60a5fa"
+  warning-dark: "#fbbf24"
+  danger-dark: "#f87171"
+  success-dark: "#4ade80"
+  neutral-dark: "#a1a1aa"
+  needs-fill-dark: "#2a1d06"
+  seg-on-dark: "#3f3f46"
+  hover-dark: "#1f1f23"
 typography:
+  hero-title:
+    fontFamily: "Nunito"
+    fontSize: "34px"
+    fontWeight: 900
   page-title:
-    fontFamily: "Futura"
+    fontFamily: "Nunito"
     fontSize: "30px"
-    fontWeight: 500
+    fontWeight: 900
+  page-role:
+    fontFamily: "Nunito"
+    fontSize: "24px"
+    fontWeight: 900
   inspector-title:
-    fontFamily: "Futura"
-    fontSize: "25px"
-    fontWeight: 500
-  brand:
-    fontFamily: "Futura"
-    fontSize: "21px"
-    fontWeight: 700
-  orbit-title:
-    fontFamily: "Futura"
-    fontSize: "30px"
-    fontWeight: 500
-  section:
+    fontFamily: "Nunito"
+    fontSize: "24px"
+    fontWeight: 900
+  shelf:
+    fontFamily: "Nunito"
     fontSize: "18px"
-    fontWeight: 650
+    fontWeight: 900
+  section:
+    fontFamily: "Nunito"
+    fontSize: "18px"
+    fontWeight: 800
   checklist:
+    fontFamily: "Nunito"
     fontSize: "15px"
-    fontWeight: 600
+    fontWeight: 900
+  card-title:
+    fontFamily: "Nunito"
+    fontSize: "14px"
+    fontWeight: 800
   body:
+    fontFamily: "Nunito"
     fontSize: "13px"
-  chip:
-    fontSize: "12px"
-  scene-caption:
-    fontSize: "12px"
+    fontWeight: 600
   caption:
-    fontSize: "11px"
-  table-heading:
-    fontSize: "11px"
+    fontFamily: "Nunito"
+    fontSize: "12px"
     fontWeight: 600
 rounded:
   control: "6px"
-  nav: "8px"
+  rail-button: "8px"
   pane: "8px"
   card: "10px"
-  chip: "10px"
-  sky: "14px"
-  inspector: "14px"
+  poster: "10px"
+  panel: "12px"
+  chip: "13px"
 spacing:
   tight: "4px"
-  inline: "6px"
   small: "8px"
   content: "12px"
   inset: "16px"
-  page-y: "20px"
-  page-x: "24px"
+  page: "24px"
+  hero: "40px"
 components:
   button-primary:
     backgroundColor: "{colors.accent}"
     textColor: "{colors.on-accent}"
     rounded: "{rounded.control}"
-    padding: "5px 12px"
+    padding: "5px 13px"
   button-primary-hover:
     backgroundColor: "{colors.accent-hover}"
     textColor: "{colors.on-accent}"
     rounded: "{rounded.control}"
-    padding: "5px 12px"
+    padding: "5px 13px"
   button-secondary:
-    backgroundColor: "{colors.surface}"
+    backgroundColor: "{colors.surface2}"
     textColor: "{colors.text}"
     rounded: "{rounded.control}"
-    padding: "5px 12px"
+    padding: "5px 13px"
   button-ghost:
     textColor: "{colors.text2}"
     rounded: "{rounded.control}"
-    padding: "5px 12px"
+    padding: "5px 13px"
   button-danger:
     textColor: "{colors.danger}"
     rounded: "{rounded.control}"
-    padding: "5px 12px"
+    padding: "5px 13px"
   input:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.text}"
     rounded: "{rounded.control}"
-    padding: "5px 8px"
-  navigation:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.panel-text}"
-  nav-selected:
-    backgroundColor: "{colors.panel-line}"
-    textColor: "{colors.panel-text}"
-    rounded: "{rounded.nav}"
-    padding: "5px 10px"
-  filter-selected:
-    backgroundColor: "{colors.selection}"
+    padding: "6px 10px"
+  rail:
+    backgroundColor: "{colors.bg}"
+    textColor: "{colors.text2}"
+  rail-selected:
+    backgroundColor: "{colors.surface2}"
     textColor: "{colors.text}"
+    rounded: "{rounded.rail-button}"
+  filter-selected:
+    backgroundColor: "{colors.accent}"
+    textColor: "{colors.on-accent}"
     rounded: "{rounded.chip}"
-    padding: "3px 8px"
+    padding: "3px 10px"
   segment-selected:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.panel-text}"
+    backgroundColor: "{colors.seg-on}"
+    textColor: "{colors.text}"
     rounded: "{rounded.control}"
     padding: "3px 10px"
   card:
@@ -151,214 +152,263 @@ components:
     textColor: "{colors.text}"
     rounded: "{rounded.card}"
     padding: "16px 18px 18px"
-  sky:
-    backgroundColor: "{colors.sky}"
-    textColor: "{colors.panel-text}"
-    rounded: "{rounded.sky}"
-  inspector:
-    backgroundColor: "{colors.panel}"
-    textColor: "{colors.panel-text}"
-    rounded: "{rounded.inspector}"
-    padding: "16px 18px 18px"
-  inspector-action:
-    backgroundColor: "{colors.panel-button}"
-    textColor: "{colors.on-accent}"
-    rounded: "{rounded.control}"
-    padding: "5px 12px"
+  side-panel:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.text}"
+    rounded: "{rounded.panel}"
+    padding: "16px 18px"
+  needs-chip:
+    backgroundColor: "{colors.needs-fill}"
+    textColor: "{colors.warning}"
+    rounded: "{rounded.chip}"
+    padding: "2px 8px"
 ---
 
 # Design System: Intern-Bot
 
 ## Overview
 
-**Creative North Star: "The Application Orbit"**
+**Creative North Star: "Up next"**
 
-A student opens Intern-Bot to finish an application. At a glance they should be able to tell which job they are looking at, what the form actually contains, and whose turn it is. Every visible application is a planet in one night-sky chart. Its orbit names the stage it has reached: Intake on the outside, then Fill, Verify and Dispatch, and the inner Applied orbit around the sun once an employer receipt or the student's own confirmation exists. Its mark says whose turn it is: an amber ring for a real question, a white ring for an approval, a moving comet for the one application being filled now.
+A student opens Intern-Bot to finish an application. The first screen answers one question: what needs me next? The application waiting on the student fills a hero. Its question is the headline, the answer box sits under it, and the employer's own form is drawn behind it from the fields Intern-Bot read back. Everything else waits on shelves underneath: the rest of the student's turn, what Intern-Bot is working on, and what is now the employer's turn. One click opens any application as a page: its form step by step on the left, what it needs and its one action on the right.
 
-The chart fills the left of Applications. The queue and a deep navy inspector with one primary action share the right column. The surrounding app uses cool paper, navy ink and a navy shell (navigation strip, sky and inspector), with amber reserved for actions and for whatever needs the student. Interaction, evidence and approval live in Qt. The chart can disappear and the workflow still works.
+The look is pure zinc on near-black or near-white paper, set in Nunito, with a narrow icon rail. Ink-coloured primary buttons carry the action. Amber is kept for the student's turn. Every decision and action is a native Qt control. The drawn form pages illustrate fields that already exist; they never invent one.
 
 **Key Characteristics:**
 
-- One orbit per stage, one planet per application, one ring that means "your turn".
-- One selected application, one active run at a time, one primary action in its inspector.
+- One hero, one question or approval at a time, one primary action under it.
+- Status as shape and tone, never colour alone: a tilted ring for a question, a flat ring for an approval, a comet for the one application being filled.
 - An observable field value, question or receipt behind every claim about progress.
 
-![Applications in light appearance. Lumen Analytics carries an amber question ring on the Verify orbit; the inspector asks when the student can start and offers Answer questions.](docs/design/orbit.png)
+![Up next in light appearance. The hero asks for three answers before Marlow & Finch can continue, over its Questions step; the Up next shelf holds Lumen Analytics, Halcyon Grid and Beacon Health.](docs/design/upnext.png)
 
-The native captures in this guide use fictional records. Use the shipping source for behavior, the surface brief for intent and the approved draft for the form and camera of the chart. [Product brief](PRODUCT.md) · [Orbit direction](.impeccable/surfaces/application-workshop.md) · [Approved Orbit draft](docs/design-drafts/stage/index.html?d=orbit) · [Previous crew prototype](docs/design-drafts/crew/index.html)
+The native captures in this guide use fictional records; `tools/capture_design.py` regenerates them from a throwaway store. Use the shipping source for behavior and the prototype for intent. [Product brief](PRODUCT.md) · [Up next prototype](docs/design-drafts/upnext/index.html) · [Earlier drafts](docs/design-drafts/hayase/index.html)
 
 ## Colors
 
-Light appearance pairs cool paper with navy ink. Dark appearance turns the paper navy and keeps the same ink roles in light tints. The navigation strip, the sky and the inspector stay navy in both appearances, so the chart and the decision always sit in the same night. Qt palette roles and the compiled QSS follow the macOS appearance at runtime. Read current colors from `TOKENS` when painting; paint marks that sit on the always-navy surfaces (inspector status dot, navigation status dot, planets) from `DARK`. To introduce a reusable color, change both `LIGHT` and `DARK` and reference its role in QSS. [Theme and shared widgets](gui/theme.py) · [Stylesheet](gui/styles.qss) · [Dark appearance](docs/design/dark.png)
+Light appearance is zinc ink on `#fafafa` paper; dark appearance is the same roles on `#09090b`. Qt palette roles and the compiled QSS follow the macOS appearance at runtime. Read current colours from `TOKENS` when painting. The drawn form pages always paint as paper (`#f4f4f5` with white boxes) in both appearances, because they show an employer's page. Chips that sit on them (`cardTag`, the step and read-back chips) are always dark, so draw marks on them in the dark tone. To introduce a reusable colour, change both `LIGHT` and `DARK` and reference its role in QSS. [Theme and shared widgets](gui/theme.py) · [Stylesheet](gui/styles.qss) · [Dark appearance](docs/design/upnext-dark.png)
 
 | Native role | Light | Dark | Use |
 | --- | --- | --- | --- |
-| `bg` / `surface` / `surface2` | `#eef0f6` / `#fbfcff` / `#e2e6f1` | `#0a0e22` / `#121838` / `#1b2250` | Window paper, controls and tables, then quiet insets and hover. |
-| `text` / `text2` / `text3` | `#11173a` / `#394267` / `#4f587d` | `#eef0fa` / `#c3cae6` / `#a4acd0` | Main reading, supporting information, then captions and placeholders. |
-| `border` / `selection` | `#b3bad2` / `#d9dff5` | `#3a4479` / `#2b3570` | Control edges and the selected native row. |
-| `accent` / `accent_hover` / `on_accent` | `#ffb347` / `#f5a433` / `#1d1405` | `#ffb347` / `#ffc670` / `#1d1405` | Primary action fill, its hover and its dark text. Amber is never a text color on paper. |
-| `focus` | `#2b46c4` | `#ffd596` | Keyboard focus borders, checked chip border, selected tab underline and links. |
-| `ready` | `#11173a` | `#ffffff` | "Ready to approve." Drawn as a ringed dot in tables and a white ringed planet in the chart. |
-| `info` / `warning` | `#2453c4` / `#965100` | `#6fb6ff` / `#ffb347` | Preparing or informational feedback, then a question, intervention or uncertain send. |
-| `danger` / `success` / `neutral` | `#b1243a` / `#1d7449` / `#535c82` | `#ff9a9a` / `#7ee0a8` / `#8f98c2` | Failure or removal, applied or confirmed, then queued or closed. Pair the tone with the exact label. |
-| `panel` / `panel_inset` / `panel_line` | `#141b40` / `#222a5a` / `#39437c` | `#161d45` / `#232c60` / `#3d4884` | Navigation, inspector, inset question or secondary control, internal border and selected destination. |
-| `panel_text` / `panel_muted` / `panel_button` | `#eef0fa` / `#b9c0e0` / `#ffb347` | Same values | Text on navy, supporting copy and the immediate action. |
-| `sky` | `#0f1532` | Same value | The chart's caption bar and painted fallback; the live chart paints a radial navy gradient. |
+| `bg` / `surface` / `surface2` | `#fafafa` / `#ffffff` / `#f4f4f5` | `#09090b` / `#18181b` / `#27272a` | Window paper and the rail, panels and fields, then secondary buttons, insets and the checked rail item. |
+| `text` / `text2` / `text3` | `#18181b` / `#52525b` / `#63636e` | `#fafafa` / `#a1a1aa` / `#8f8f99` | Main reading, supporting information, then captions, counts and placeholders. `text2` also draws verified field bars. |
+| `border` / `selection` / `hover` | `#d4d4d8` / `#e4e4e7` / `#f4f4f5` | `#3f3f46` / `#3f3f46` / `#1f1f23` | Control and panel edges, the selected table row, a hovered poster. |
+| `accent` / `accent_hover` / `on_accent` | `#18181b` / `#3f3f46` / `#fafafa` | `#fafafa` / `#d4d4d8` / `#09090b` | The primary button and a checked filter chip: ink on paper, inverted in dark. |
+| `focus` | `#18181b` | `#fafafa` | Keyboard focus borders. A focused primary button takes an amber border instead, since its fill is already ink. |
+| `needs` / `needs_fill` | `#f59e0b` / `#fff7ea` | `#f59e0b` / `#2a1d06` | The student's turn: the question mark, the rail count, answer boxes waiting for input, flagged field bars and "Needs you" chips. |
+| `seg_on` | `#ffffff` | `#3f3f46` | The checked segment of Up next / List and of "Remember for". |
+| `info` / `warning` | `#2453c4` / `#965100` | `#60a5fa` / `#fbbf24` | The running comet and links, then text on amber fills and uncertain sends. |
+| `danger` / `success` / `neutral` | `#b1243a` / `#1d7449` / `#63636e` | `#f87171` / `#4ade80` / `#a1a1aa` | Failure or removal, applied or confirmed, queued or closed. Pair the tone with the exact label. |
 
-**The One Amber Rule.** Amber fills the action and marks the student's turn: the primary button, the question ring, the navigation badge. It never decorates. Planet colors come from the same status tone as the row's dot, taken from `DARK`, so a planet and its table row always agree.
+**The Amber Rule.** Amber means the student's turn and nothing else. It never fills a primary button, never decorates and is never body text on paper; text that belongs to an amber chip uses `warning`. Employer band colours on drawn pages are a fixed muted set of nine, chosen from a hash of the employer's name, so an employer keeps its colour everywhere.
 
 ## Typography
 
-Native labels inherit the Qt application font on macOS. Titles use Futura, which ships with macOS, so the native app, the chart overlay and the orbit headings share one display face. Create titles and copy with `label(text, role)`; the text can wrap.
+Nunito ships with the app (variable font, SIL Open Font License, `gui/fonts/`). `apply_theme` registers it at startup and the stylesheet sets it on every widget at 13 px / 600. Create titles and copy with `label(text, role)`; the text can wrap. Painted text (form pages, step buttons) takes `painter_font(size, weight)`.
 
-| Role | Effective size / weight | Use |
+| Role | Size / weight | Use |
 | --- | --- | --- |
-| `pageTitle` | Futura 30 px / 500 | One destination title: "Applications", "Profile", "Settings". |
-| `inspectorTitle` | Futura 25 px / 500 | Selected employer or first-use checklist. |
-| Brand | Futura 21 px / 700 | Intern-Bot in the navigation strip. |
-| Orbit title | Futura 30 px / 500 | The selected application's orbit, top left of the chart, with "Orbit 3 of 4 · status" beneath. |
-| `section` | 18 px / 650 | Form section or compact dialog nameplate. |
-| Inspector checklist | 15 px / 600 heading, 13 px / 600 items | "3 things need you" above the numbered items that need action; each item's reason is an 11 px caption. |
-| Body / controls | 13 px / platform regular or control-specific weight | Values, statuses, editable fields and buttons. Filter chips use 12 px. |
-| `sceneCaption` / `caption` | 12 px / 11 px | Chart caption, then evidence, help and progress counts. Table headings use 11 px at 600. |
+| `heroTitle` | 34 / 900 | The hero headline: the quoted question, "3 questions before Marlow & Finch can continue", "Check 5 things, then approve". |
+| `pageTitle` | 30 / 900 | One destination title: "All applications", "Profile", "Settings". |
+| `pageRole` / `inspectorTitle` | 24 / 900 | The role on an application page; the employer in the List inspector. |
+| `shelf` / `section` | 18 / 900, 18 / 800 | Shelf names beside their `count` (13 / 800, `text3`); form sections and dialog nameplates. |
+| `todoHead` / `question` | 15 / 900, 15 / 800 | "3 things need you", "Check these first"; a question card's wording. |
+| `cardTitle` / `cardSub` | 14 / 800, 12 / 700 | Employer and role under a poster or mini card. |
+| Body / controls | 13 / 600 | Values, statuses, fields and buttons. Buttons use 800, primary 900. |
+| `caption` | 12 / 600, `text3` | Evidence, help, counts and notes under an item. |
 
-Write in sentence case. Keep long questions, answers and employer names as data. Wrap the full question in the inspector and the full value in the review tree. A concise table row may elide text where selection opens the complete record. ReadableTree measures wrapped paragraphs and long URLs against column width. [Shared labels and row sizing](gui/theme.py) · [Review implementation](gui/views/application_dialogs.py)
+Write in sentence case. Keep long questions, answers and employer names as data. One-line places (posters, mini cards, page rows, step labels) end in an ellipsis and carry the full text in the tooltip; the hero, question cards and the review tree wrap. [Shared labels](gui/theme.py) · [Up next widgets](gui/views/upnext_view.py)
 
 ## Layout
 
-The default desktop window is 1280 × 780 logical pixels. The minimum is 1040 × 660. A full-width navy navigation strip holds the brand, five destinations and the engine's current status. Page content uses 24 px side margins, 20 px vertical margins and 12 px gaps. Shared cards use 18 px side padding, 16 px above and 18 px below.
+The default window is 1280 × 780 logical pixels and the minimum 1040 × 660. A 64 px rail on the left holds the brand mark, five destinations and, at its foot, the engine's mark. Below 1180 px of width Applications switches to its compact measurements, noted below.
 
-In Applications, keep the title, the counts line, view segments, search, Run queue and the import menu on the first row. The job link, Prepare application and Options occupy the next row. Below them a horizontal splitter (12 px handle) holds the sky on the left and a right column of at least 360 px that starts at two thirds of the width and keeps that share as the window grows, so the whole queue row and the inspector stay readable. The right column is a vertical splitter: filter chips, bulk bar and the queue table above, the inspector below, starting at 250 / 380. Row height is 40 px. The counts line under the title reads "1 ready to approve · 3 need attention · 6 open items · 3 sent this week"; leave out a count that is zero after the first two. List view hides the sky and moves the queue panel into its place, so the right column holds only the inspector, starting at 410 px. Search, sorting, record selection and the same inspector work in all three views.
+**Up next.** A floating top bar (12 px from the top, 38 px high) holds the Up next / List segments on the left, then the paste field (340 px, "Paste a job link, or search"), the engine pill, Run queue and the more menu on the right. The hero is 432 px high (372 px when the window is shorter than 740 px). Its copy column starts at 40, 76 and is 520 px wide (28, 68 and 440 px compact); the drawn page starts 400 px from the left (300 px compact) and runs under the top bar to the right edge, fading into the paper on the left and at the bottom. Dots and "1 of 4 waiting on you" sit at its bottom right. Shelves follow with 40 px side margins (28 compact) and 28 px between them; posters are 200 × 112 (176 × 99 compact) and wrap. The first two shelves share a row when both fit side by side.
 
-**Count what is yours to do.** The queue's columns are Company, Role, Status, To do, Fields and Updated. To do counts the items the inspector lists ("3 to resolve", "2 questions", "1 approval", "1 retry") in an amber pill, the student's turn, and stays empty when nothing waits on them; its tooltip carries the next step. Fields is a 40 px bar and "36/39", resolved over assessed fields (verified plus optional ones deliberately left blank), green when complete and empty before any field is checked. Both sort by their number.
+**Application page.** The top bar hides; a breadcrumb ("‹ Up next › Marlow & Finch") and the engine pill take its place. The left column holds the role, its meta line, the drawn page in a 10 px rounded frame, the step scrubber and an "Up next" row of four mini cards (three compact). The side panel on the right is 340 px wide (312 compact): status row, a scrolling body, and a footer with the one primary action, its caption and the more menu.
 
-**Size the table to its viewport.** Role takes the spare width. Below 760 px of table viewport, hide Fields and Updated and stretch Company and Role. Below 560 px, hide Role: the inspector names it. Below 420 px, hide To do: Status still says what is needed. Keep the checkbox and Status columns. Re-evaluate as either splitter moves and when the window resizes. The inspector scrolls vertically and keeps title, status, the checklist and its primary action above the fold at 1280 × 780; at 1040 × 660 the action is one short scroll away. Put secondary actions in its menu and long notes behind "Tracking and notes." The orthographic camera frames the whole chart below the orbit title and the camera presets. [Compact window](docs/design/compact.png) · [Layout and column behavior](gui/views/tasks_view.py)
+**List.** "All applications", the counts line ("1 ready to approve · 4 need attention · 7 open items · 2 sent this week") and search, then a splitter of the queue (filter chips, bulk bar, table) and the inspector, starting at 810 / 410. Page margins are 24 px, 64 px at the top to clear the top bar.
+
+**Count what is yours to do.** The queue's columns are Company, Role, Status, To do, Fields and Updated. To do counts the items the inspector lists ("3 to resolve", "2 questions", "1 approval", "1 retry") in an amber pill and stays empty when nothing waits on the student; its tooltip carries the next step. Fields is a 40 px bar and "36/39", resolved over assessed fields (verified plus optional ones deliberately left blank). Both sort by their number.
+
+**Size the table to its viewport.** Role takes the spare width. Below 760 px of table viewport, hide Fields and Updated. Below 560 px, hide Role: the inspector names it. Below 420 px, hide To do: Status still says what is needed. Re-evaluate as the splitter moves and when the window resizes. [Compact Up next](docs/design/upnext-compact.png) · [Compact application page](docs/design/application-compact.png) · [List](docs/design/list.png) · [Layout and column behavior](gui/views/tasks_view.py)
 
 ## Elevation & Depth
 
-**The Night Chart Rule.** Depth lives in the chart. Native layers separate by tone and a single-pixel border; the sky and the inspector separate from paper by their navy fill. A selected paper row takes the `selection` fill. The checked destination and view segment take a navy fill.
-
-The chart is a single orthographic view looking down about 41°. A translucent navy disc of radius 8.9 carries four chalk orbit lines (radii 7.8, 6.2, 4.6, 3.0 for Intake, Fill, Verify, Dispatch), a fainter Applied orbit at 1.9 around a warm sun, a rim at 8.9 for Closed records, and 24 faint spokes. Stars are fixed points below the disc. A warm directional light from above left casts soft shadows from planets onto the disc; orbit lines and rings cast none. Materials use roughness 0.78, and planets glow slightly from their own tone. The selected orbit brightens to full chalk. [Scene geometry, materials, lights and camera](gui/crew/scene.js)
+**The Flat Paper Rule.** Nothing casts a shadow. Layers separate by tone and a single-pixel border: the side panel, the List inspector and the setup checklist share one `surface` with a `border` edge. The hero gets its depth from the drawn page fading into the paper behind the copy (in dark appearance the page is also dimmed by about 30 %). The top bar and message bar float over the page without a backdrop.
 
 ## Shapes
 
-Native buttons and inputs use a 6 px radius, navigation items 8 px, tab panes and reading surfaces 8 px, cards, tables and filter chips 10 px, the sky and the inspector 14 px. Inputs and tables retain a visible edge. Keep the amber inspector action compact enough to sit beside the secondary menu.
+Buttons and fields use a 6 px radius, rail buttons and the paste field 8 px, cards, posters, tables and drawn page frames 10 px, panels 12 px, filter chips 13 px. Fields keep a visible edge.
 
-Planets are spheres whose size follows urgency: an application that needs the student is largest (0.36), the one being filled 0.34, a send attempt 0.27, queued 0.23, applied 0.24, closed 0.13. Marks carry meaning without color: an amber tilted ring that slowly spins is a real question, a flat white ring is "Ready to approve", a translucent body with a hollow ring is a send attempt without a receipt, and a small chalk moon is a recognized employer receipt. The selected planet grows 30 % and takes a chalk reticle of four brackets (never a closed ring, which means "Ready to approve") and a pinned name tag. The running application trails a comet arc along its orbit.
+Status marks are 20-unit glyphs drawn by `mark_icon(kind, tone, size)`. Each kind is a shape that reads without colour:
 
-Outside Applications, `station_heading` paints a small orbit glyph from the same chart: a navy rounded tile with four rings and the destination's orbit lit in amber (Scout → Intake, Profile → Fill, Answers → Verify, Settings → Dispatch). A standard heading reserves 91 × 70 px, a compact dialog heading 62 × 48 px. The native text carries the screen name. No raster art ships for the chart. [Station heading](gui/theme.py)
+| Kind | Shape | Tone |
+| --- | --- | --- |
+| `question` | A disc in a tilted ring | `needs` |
+| `ready` | A disc in a flat ring | `ready` |
+| `running` | A comet: a disc trailing an arc | `info` |
+| `failed` | A filled disc with a white cross | `danger` |
+| `sent` | A hollow ring | `needs` |
+| `applied` | A disc with a small moon | `success` |
+| `dot` / `queued` / `closed` | A plain disc, a small disc, a smaller disc | Its status tone |
+
+The rail's brand is the `question` mark in ink. Icons elsewhere are 24-unit stroked SVG paths at 1.8 px (`line_icon`): rail destinations, the link in the paste field, chevrons, play. [Marks and icons](gui/theme.py)
 
 ## Components
 
 ### Native controls and navigation
 
-Use `button`, `more_button`, `label`, `card`, `form_layout`, `MessageBar` and `restyle` from the shared theme. Dynamic properties select QSS variants. Forms use growing fields and left-aligned labels.
+Use `button`, `more_button`, `label`, `card`, `form_layout`, `MessageBar`, `mark_icon`, `line_icon` and `restyle` from the shared theme. Dynamic properties select QSS variants.
 
 | Pattern | Decision |
 | --- | --- |
-| Primary and secondary | Give the current action a verb and object. Primary is an amber fill with dark text on paper and on navy. Secondary uses a bordered surface. Buttons use 5 × 12 px vertical/horizontal padding. Ghost actions recede. Danger uses the danger text tone and a confirmation for destructive record changes. A disabled inspector action drops to the navy inset with a navy line, never an amber outline. |
-| View, filter and row selection | Orbit / Bar field / List are exclusive segments. A checked segment is navy. A checked filter chip has the `selection` fill and a `focus` border. A selected table row controls the inspector and the chart. Checked boxes separately choose eligible records for bulk operations. |
-| Fields | Use native line edits, combos, checkboxes and file pickers for the corresponding data. A field takes 5 × 8 px padding, a `focus` border when focused and muted surface/text when disabled. State why a consequential action is unavailable where the user makes that decision. |
-| Navigation | Keep Applications, Profile, Answers, Settings, Scout in that order on the navy strip. The checked destination takes the `panel_line` fill; focus is an amber border. Applications shows an amber attention count only when needed. Engine status includes a text label. Scout can flag an issue with an accessible description. |
-| Feedback | Put a MessageBar near the action. Info and success messages clear after six seconds. Warnings and errors persist until superseded. Give a recovery step such as "Click Recheck on the board, then review it again." Use plain text for external wording and escape values in rich text. |
+| Primary and secondary | Give the current action a verb and object. Primary is ink (`accent`) with paper text, 900 weight. Secondary is a `surface2` fill. Ghost and link actions recede; link is underlined. Danger uses the danger text tone and a confirmation for destructive record changes. Disabled buttons drop to `surface2` with `text3`. One primary per hero, side panel or inspector. |
+| Views, filters and steps | Up next / List are exclusive segments on a `surface2` track; the checked one takes `seg_on`. A checked filter chip is ink. A checked step in the scrubber takes `surface2` and a `border` edge. |
+| Fields | Native line edits, combos, checkboxes and file pickers for the matching data, 6 × 10 px padding and a `focus` border when focused. Inside an answer form, fields waiting for input take a `needs` border. State why a consequential action is unavailable where the user makes that decision. |
+| Rail | Applications, Profile, Answers, Settings, Scout in that order, 40 × 40 buttons with accessible names and "Profile (⌘2)" tooltips. The checked one takes `surface2`. Applications shows an amber count of what needs the student in the button's top right corner; Scout shows a small amber dot for an issue. The engine's mark at the foot carries its state in its tooltip and accessible name ("Engine: Filling Northwind Labs · step 3 of 5"). |
+| Feedback | A floating MessageBar at the top right (520 px at most), under the top bar. Info and success clear after six seconds; warnings and errors persist until superseded or clicked. Give a recovery step. Use plain text for external wording and escape values in rich text. |
 
-### Applications and its three views
+### Applications: Up next, the application page and List
 
-| Choose | Use it to | Interaction |
+| View | Use it to | Interaction |
 | --- | --- | --- |
-| **Orbit** | See every visible application at once, where each one stands, and which ones are waiting on you. | Each row of the sorted, filtered table is a planet. Click a planet to select its row; click an orbit label to read what that station does. A station label adds an amber second line, "3 need you", when applications on that orbit wait on the student. Drag to turn and tilt, or focus the chart and use ← / →. 3D / Top / Side presets set the camera. |
-| **Bar field** | Compare assessed fields across nearby applications, then open one that needs attention. | Tracks follow the sorted, filtered table in pages of up to three containing the selected row. Each name lies on the left of its own track. Clicking a track selects that ID in Qt. The table reaches every other page. |
-| **List** | Work through a long queue, search, compare statuses or operate entirely from the keyboard. | The chart is hidden and the queue takes its place with every column. The selection, actions and inspector use the same native paths. The view preference is saved locally. |
+| **Up next** | Do the next thing that needs you, then the one after. | The hero shows the first application waiting on the student and stays on it until it is handled or another is chosen. ← / → or the dots move between waiting applications. Clicking a poster opens its page. |
+| **Application page** | Read one application's form step by step and resolve what it needs. | Steps in the scrubber show that step's page; Esc leaves a focused field first, then returns to Up next. Mini cards open the next applications. |
+| **List** | Search, compare statuses, retry or delete in bulk, import and export CSV, or work from the keyboard. | The same inspector and actions as before the redesign. The view preference is saved locally; ⌘F always opens List and focuses search. |
 
-A new queue offers Edit profile, Choose resume and Paste link under "Set up Intern-Bot". A filtered queue with no rows offers Show all applications and the chart says "No applications in this view." A selected row opens the navy inspector with company, role, status and platform on one line, a numbered checklist of what needs the student, one immediate action, and step or field evidence. The checklist heads with "N things need you" (and "Resolve in any order" when there are several), shows each question or reason with its detail as a caption, and puts an amber Resolve beside a question that opens the answer form scrolled to it. Up to three items show; "and N more" points at the action, which answers them all ("Answer all 5"). A ready application lists "Approve and send", a failed one its error. Applications that need nothing from the student show no checklist. Keep other eligible actions under More actions. "Run queue" handles queued or failed applications one at a time. [Native application view](gui/views/tasks_view.py)
+The paste field prepares an application from a link and starts it, or queues it while another application runs. Anything that doesn't look like a link searches instead and switches to List. Run queue handles queued or failed applications one at a time; its count says how many.
 
-### Orbit assignment and motion
+**Waiting order.** Up next lists applications whose status group is "Needs you", except the one running and those already queued to resume. Questions come first, then approvals, then everything else (failures, verification, replaced links), each in queue order.
 
-The following rows describe where a planet goes and how it is marked. Read station facts from `crew_row`, and the label, tone and filter group from `status_meta`; `orbit_of` combines them. Editing the user's tracking stage changes the tracker, independently of these engine facts. [Record schema](core/automation/models.py) · [Scene projection](gui/workshop.py) · [Status and actions](gui/views/tasks_view.py)
+**Hero states.**
 
-| Model evidence | Chart | Native meaning |
+| State | Headline | Under it | Primary |
+| --- | --- | --- | --- |
+| No applications | Set up Intern-Bot | The setup steps (profile, résumé, a job link), each with its mark and a button. | — |
+| Nothing waiting | Nothing needs you right now | What Intern-Bot is filling, or how to add work. | **Run queue (N)** when something is queued and idle, else **Paste a job link**. |
+| One question | The question, in quotes | Status row, then that question's answer field and "Remember for", embedded from `QuestionForm`. | **Save and resume** |
+| Several questions | "3 questions before Marlow & Finch can continue" | Each question with a Resolve link that opens the page at it. | **Answer all 3** |
+| Ready | "Check 5 things, then approve" | What deserves a second look (AI answers, declarations, optional blanks). | **Review application** |
+| Anything else | "Beacon Health stopped", and so on | The status row and the recorded reason. | The applicable action (Retry, Check receipt, Replace link…, Teach this site…). |
+
+The drawn page behind the hero is the step the application stopped on. With nothing waiting, it shows the application being filled.
+
+**Shelves.** "Up next" holds the rest of the student's turn, "Intern-Bot is on it" the running application, resumes and the queue, and "The employer's turn" up to eight applied applications, with "See all" opening List on Applied. A poster is the drawn page as a thumbnail, a dark tag with the mark and its to-do ("3 questions", "1 approval", "Filling", "Queued"), employer, role and the field strip with "18/21".
+
+**Side panel states.** The status row says the status and "18 of 21 fields resolved".
+
+| Application | Body | Footer |
 | --- | --- | --- |
-| Queued, newly added, or no more specific checkpoint | Intake orbit, slate planet | The application awaits preparation or a native handoff. Show the actual status or intervention. |
-| `running` | The live `work_phase` orbit; blue planet with a comet arc | Intake opens the posting and loads the profile, Fill writes known facts, Verify reads them back. A new section may return to Fill. `work_phase` is transient. |
-| `needs_input` with a real question | Verify orbit, amber planet with the spinning question ring | Show the employer's actual question with "Answer questions." A non-question intervention keeps the amber planet without the ring and uses its own wording. |
-| `failed` with assessed fields | Verify orbit, danger-tone planet | Inspect the recorded blocker and offer its applicable recovery. |
-| `ready_for_review` | Dispatch orbit, white planet with a flat ring | "Ready to approve." Read the values through "Review application." |
-| `submission_attempted`, awaiting confirmation | Dispatch orbit, hollow amber planet, no moon | "Sent · receipt unconfirmed." Offer "Check receipt" and manual confirmation. The attempt blocks a second send. It never reaches the Applied orbit on its own. |
-| `submission_confirmed` | Applied orbit, green planet with a chalk moon | "Applied." A recognized employer confirmation supplies this evidence. |
-| `submitted_by_user`, or a tracker stage past Saved | Applied orbit, green planet, no moon | "Submitted by you" or the tracker stage. The confirmation dialog explicitly asks whether the user submitted and saw employer confirmation. |
-| Archived, rejected or cancelled | The rim, small dim planet | "Closed." |
+| Has questions | "3 things need you", then every open question as a flat card (wording, required or optional, answer field, "Remember for" as a pop-up menu). | **Save 3 answers and resume**; while another application runs, the caption says it resumes after that one. |
+| Answers saved while another runs | "Answers saved", and after which application it resumes. | More menu only. |
+| Ready | "Check these first" with each item's note, then "On this page": every row of the shown step with its value and mark. | **Review application**, Recheck, and the caption "Approve & send rechecks every value, then sends it to the employer." |
+| Running | Its stage and recent events. | Pause. |
+| Anything else | Open items and messages. | The applicable action, disabled while another application runs except "I submitted it". |
 
-Each orbit shows at most as many planets as fit its circumference (the selected one is always kept) and labels the remainder "+N more"; the table holds every record. Orbit labels show the count of visible applications on each orbit.
+**Resuming after answers.** Saving answers while another application runs never refuses: the application joins the queue as a resume, leaves the Up next shelf for "Intern-Bot is on it" with a "Resumes next" tag, and starts as soon as the running one finishes. Pause clears pending resumes. [Up next and the application page](gui/views/upnext_view.py) · [Controller and engine wiring](gui/views/tasks_view.py)
 
-Selection changes the reticle, the tag, the orbit title and the inspector. Only the application whose ID equals the active worker ID trails a comet, and only while running or actively sending. Idle motion turns each orbit's planets slowly around their own orbit at different speeds, spins the question ring, and sways the camera slowly around the chosen angle; the camera holds for four seconds after the user drags or presses an arrow key. Idle motion never moves a planet to another orbit, so it carries no information about the application. Event motion follows the engine and the student, never a timer. On a checkpoint the planet travels to its new orbit along a short spiral (1.1 s) and lands with one ring in its tone; a change of mark on the same orbit gets the ring alone. Reaching Applied also flares the sun and sends one warm ring out to the rim. A single new application scales in with a ring; a filter change or first show sweeps planets in quietly within half a second while the orbit lines fade up. A removed planet shrinks away. The running application sends out a slow ping and trails a tapering comet. Selection glides the reticle (four turning brackets) to the new planet and eases the planet, orbit line, tag and orbit title; pointing at a planet names it and pointing at a station label lights its orbit. Entering the Bar field grows the bars in a sweep, and later changes ease to the new heights. Hidden documents suspend drawing. System reduced motion or disabling "Animate the orbit chart and camera" under Settings → Automation → Orbit chart stops all of it, including event motion, and holds the static chart: every change lands at once. User-directed rotation, camera presets and native controls remain available.
+**List inspector.** A selected row opens the inspector with employer, role, status and platform, a numbered checklist of what needs the student ("N things need you", "Resolve in any order" when there are several, each question with a Resolve), one immediate action, and step or field evidence. Up to three items show; "and N more" points at the action, which answers them all. Other eligible actions sit under the more menu.
 
-If local Qt WebEngine or WebGL is unavailable, or the render process or context is lost, Qt paints the same chart flat from above (orbits, planets in their tones, the selected ring and orbit counts with their "need you" counts) or the native assessment bands and flags. The caption and inspector supply the text. List is always available. Keep the web channel display-only. It receives IDs, a company or hostname, station, status label, tone color, filter group and aggregate dispositions. It can select a visible row or explain a station. Form values, full questions, documents and credentials belong outside the scene. [Projection and fallback](gui/workshop.py) · [Local channel](gui/crew/connect.js) · [Classic checkpoints](core/automation/engine.py) · [Request-mode checkpoints](core/automation/request_engine.py)
+### Status, marks and meaning
 
-### Reading the Bar field
+Read the label, tone and filter group from `status_meta` and the mark from `mark_of`. Editing the user's tracking stage changes the tracker, independently of these engine facts. [Record schema](core/automation/models.py) · [Status and actions](gui/views/tasks_view.py)
 
-Each track represents one application. Within it, the assessments in stored order are divided into at most 18 contiguous bins of nearly equal size. Each bar's height encodes the verified fraction of its own bin, from a low base for zero through full height for one. Any blocked or needs-input assessment turns the bar amber and adds a flag, even if the other assessments in that bin passed. A bin of entirely intentionally omitted fields is slate. A missing assessment record yields no bar. The selected track's name and brightest bars are chalk white and amber.
+| Model evidence | Mark | Native meaning |
+| --- | --- | --- |
+| Queued, newly added, or no more specific checkpoint | `queued`, neutral | Awaits preparation or a native handoff. |
+| The active worker's application | `running`, info | "Filling X · step 3 of 5" in the engine pill. Only the application whose ID equals the active worker ID takes the comet. |
+| `needs_input` with a real question | `question`, needs | Show the employer's actual question. A non-question intervention takes a plain amber `dot` and its own wording. |
+| `failed` | `failed`, danger | Show the recorded blocker and its applicable recovery. |
+| `ready_for_review` | `ready` | "Ready to approve." Read the values through Review application. |
+| `submission_attempted`, awaiting confirmation | `sent`, needs | "Sent · receipt unconfirmed." Offer Check receipt and manual confirmation. The attempt blocks a second send and never counts as applied on its own. |
+| `submission_confirmed` | `applied`, success | "Applied." A recognized employer confirmation supplies this evidence. |
+| `submitted_by_user`, or a tracker stage past Saved | `dot`, success | "Submitted by you" or the tracker stage. No moon: the student attested it. |
+| Archived, rejected or cancelled | `closed`, neutral | "Closed." |
 
-For example, 36 assessments produce 18 two-field bins. A bin with one verified and one blocked field is half of the verification range and carries a flag. A bin with two optional fields deliberately left blank stays low, slate and unflagged. Those two omissions still count as **resolved** in the native inspector. Show verified and omitted counts separately there. "No fields checked yet" covers an unassessed record. Use the field report for individual names and reasons. [Bin mapping and tests](tests/test_workshop.py)
+### Drawing a form from its fields
 
-![Bar field in light appearance with three fictional tracks in table order; Northwind Labs is selected.](docs/design/field.png)
+`pages(run, ai)` turns read-back fields into the employer's steps: `[title, rows, fields]` per step, each row `(label, value, state)`.
+
+- Step titles are the site's own step names (`run.steps`) when there are at least as many steps as recorded sections; otherwise the sections themselves, with generated names shown as "Application section N". A step with no fields reads "Intern-Bot hasn't read this step yet."
+- Row states: `ok` (verified, ticked), `ai` (a value from an unconfirmed AI answer: "AI · unconfirmed" chip), `decl` (a declaration: "Declaration" chip), `blank` (optional, left blank on purpose: "Left blank"), `q` (waits on the student: amber box, "Waiting for your answer", "Needs you" chip).
+- Each radio button is its own field; only the chosen option becomes a row. Password fields are never drawn.
+- A question asked without a field of its own is added as a `q` row to the step the application stopped on.
+- The step shown first is the first that waits on the student, else the run's own step, else the last one read (`current_page`).
+
+`FormPage` draws a page in three modes: `hero` (fades into the paper; rows stop above the dots), `screen` (inside the application page's frame, with the step and read-back chips at the top right; the band's step dashes end before the chips and are left out when they would reach the employer's name) and `thumb` (bars instead of words, for posters and mini cards). The band at the top carries the employer's colour and name.
+
+**Check these first** (`check_first`) lists unconfirmed AI answers, then declarations, then optional fields left blank, in that order, in the hero, the side panel and the review dialog.
+
+### Reading the field strip
+
+Each strip represents one application or step. Its assessments, in stored order, are divided into at most 18 contiguous bins of nearly equal size (`field_bins`). Each bar's height encodes the verified fraction of its bin, from a low base for zero to full height for one, in `text2`. Any blocked or needs-input assessment turns the bar amber with a dot above it, even if the rest of the bin passed. A bin of optional fields deliberately left blank stays low in `border`. An unassessed record draws a dashed line and "–".
+
+For example, 36 assessments produce 18 two-field bins. A bin with one verified and one blocked field is half height, amber and flagged. Two omitted fields stay low and unflagged, and still count as **resolved** in the counts: show verified and omitted separately where the student decides. The scrubber's steps take widths in proportion to their field counts, with room for the step's name and its count. [Bin mapping and tests](tests/test_upnext.py)
+
+![The Halcyon Grid application page in light appearance: its Review step drawn from read-back fields, the scrubber with each step's bars, and the side panel listing what to check before Review application.](docs/design/approve.png)
 
 ### A walkthrough with one application
 
-1. Paste the fictional Lumen Analytics posting and choose **Prepare application**. The active profile supplies a snapshot for this job. A slate planet appears on the Intake orbit. When the engine reports Fill and Verify, the planet moves inward with the real checkpoints and trails a comet while it runs.
-2. The form asks "When can you start your internship?" The planet stops on the Verify orbit with an amber question ring. The queue's To do reads **1 question**. The inspector shows **Needs your answer**, "1 thing needs you" with the full question and its Resolve, and **Answer question**. Answering every required question in the form and saving lets preparation resume. A different employer can remain selected without its planet mimicking this activity.
-3. Once preparation reaches review, the planet sits on the Dispatch orbit with a white ring. Choose **Review application** to read values the employer's form returned. Check the attached documents, flagged AI answers, declarations and deliberately blank optional fields. **Edit in browser** and **Recheck** update the review after an edit.
-4. **Approve & send** authorizes this reviewed application and rechecks its values before sending. If another application is running, the review can still be read and sending waits. A changed form needs a fresh review. After a send attempt, the planet turns hollow on Dispatch until a receipt is checked. Only a recognized employer receipt moves it to the Applied orbit with a moon. If the student submitted it themselves and saw confirmation, record that separately with **I submitted it** or **Record employer confirmation**; it moves to Applied without a moon. [Review dialog capture](docs/design/review.png) · [Approval and receipt guards](core/automation/engine.py)
+1. Paste the fictional Lumen Analytics posting into the paste field and press Return. The active profile supplies a snapshot for this job. It starts at once on "Intern-Bot is on it" with the comet and a "Filling" tag (or waits there as Queued while another application runs). The engine pill reads "Filling Lumen Analytics · step 2 of 4".
+2. The form asks "When can you start your internship?" The application moves to the hero: the question is the headline, its answer box sits under it with "Remember for", and the Questions step is drawn behind with the amber box. The rail's count rises by one. Typing an answer and choosing **Save and resume** (or ⌘R) stores it and resumes the application. If another application is running, it resumes after that one.
+3. Once preparation reaches review, the hero reads "Check 3 things, then approve". **Review application** opens the review dialog with the values the employer's form returned, the attached documents, AI answers, declarations and blank optional fields first. **Edit in browser** and **Recheck** update the review after an edit.
+4. **Approve & send** authorizes this reviewed application and rechecks its values before sending. If another application is running, the review can still be read and sending waits. After a send attempt, the mark turns hollow until a receipt is checked. Only a recognized employer receipt gives it the moon on "The employer's turn". If the student submitted it themselves and saw confirmation, they record it with **I submitted it** or **Record employer confirmation**. [Review dialog capture](docs/design/review.png) · [Approval and receipt guards](core/automation/engine.py)
+
+![The Marlow & Finch application page in light appearance: three questions drawn on its Questions step and answered in the side panel.](docs/design/application.png)
 
 ### Other destinations and dialogs
 
 | Destination | What to put first | Native pattern and reference |
 | --- | --- | --- |
-| **Profile · Fill orbit** | Named profile, essential facts still missing, unsaved changes and Save profile. | Left section list and a growing form. Switching profiles saves valid edits. Existing applications keep their own snapshot. A snapshot edit explicitly names its one-application scope. [Profile capture](docs/design/profile.png) · [Profile view](gui/views/profile_view.py) |
-| **Answers · Verify orbit** | The question, answer, profile, country and reuse scope. | Search questions, answers and alternate wordings. Use All answers / Needs confirmation / Approved. Expand child wordings. "AI · unconfirmed" stays visible until confirmation. Removing a wording and deleting the answer are distinct actions. "Organise with AI…" names what is sent before sending, groups answers under category headings, and lists merges, profile links and wider reuse in a preview with one tick each; answers that disagree are shown as "Needs you" and never applied. [Answers capture](docs/design/answers.png) · [AnswersView](gui/views/application_dialogs.py) |
-| **Settings · Dispatch orbit** | What the option changes, which provider receives a request and what is stored locally. | Scrollable Automation, AI assistance and Safety and privacy tabs. Put the motion toggle under Automation → Orbit chart. Mask keys. For connection tests show "Testing…" and a concrete result. Update privacy text for the selected endpoint and career-facts permission. [Settings capture](docs/design/settings.png) · [SettingsView](gui/main_window.py) |
-| **Scout · Intake orbit** | Selected profile, search or scan state, grouped openings and source evidence. | Put source, dates, quote and "Not stated" values in the evidence pane. Search settings disclose the context preview. "Prepare application" transfers the selected active, unexpired posting and its profile snapshot to Applications. [Scout capture](docs/design/scout.png) · [ScoutView](gui/views/scout_view.py) |
+| **Profile** | Named profile, essential facts still missing, unsaved changes and Save profile. | Left section list and a growing form. Switching profiles saves valid edits. Existing applications keep their own snapshot. A snapshot edit names its one-application scope. [Profile capture](docs/design/profile.png) · [Profile view](gui/views/profile_view.py) |
+| **Answers** | The question, answer, profile, country and reuse scope. | Search questions, answers and alternate wordings. "AI · unconfirmed" stays visible until confirmation. Removing a wording and deleting the answer are distinct actions. "Organise with AI…" names what is sent before sending and previews each change with its own tick; answers that disagree are shown as "Needs you" and never applied. [Answers capture](docs/design/answers.png) · [AnswersView](gui/views/application_dialogs.py) |
+| **Settings** | What the option changes, which provider receives a request and what is stored locally. | Automation, AI assistance and Safety and privacy tabs. Mask keys. For connection tests show "Testing…" and a concrete result. [Settings capture](docs/design/settings.png) · [SettingsView](gui/main_window.py) |
+| **Scout** | Selected profile, search or scan state, grouped openings and source evidence. | Source, dates, quote and "Not stated" values in the evidence pane. "Prepare application" transfers the selected active, unexpired posting and its profile snapshot to Applications. [Scout capture](docs/design/scout.png) · [ScoutView](gui/views/scout_view.py) |
 
-Use a compact orbit heading in task dialogs and keep the consequence on the final button. Application questions show every open question at once as a scrolling form of cards. Each card uses the employer's control type and full wording, and ends with a "Remember for" switch: This application, This employer or Every application. Stable facts start at Every application, a job's specifics at This application. Declarations lock to this application and exact wording. One save stores every answer and resumes the application once no required question is open. The report and history expand below the form.
+Destination headings are text only (`station_heading`). Keep the consequence on a dialog's final button. Every place that asks questions uses one `QuestionForm`: the hero (one question, wording as the headline), the side panel (narrow: flat cards, "Remember for" as a pop-up menu) and the questions dialog (every open question as cards with "Remember for" segments). Each card uses the employer's control type and full wording. Stable facts start at Every application, a job's specifics at This application. Declarations lock to this application and its exact wording. One save stores every answer and resumes the application once no required question is open; empty optional answers are stored as deliberately blank.
 
-Review before sending shows the profile, source, files and the Field / Value / Note tree. Put AI-generated values, declarations and optional omissions under "Check these first." Keep long paragraphs readable at the actual column width. Older reviews missing a read-back value require Recheck. Edit in browser, Close and Approve & send have separate effects. The draft/compare assistant shows editable outgoing context, the named recipient, per-request consent and reviewable output. A filling guide shows which site and controls it covers before saving. [Question, review, snapshot and recipe dialogs](gui/views/application_dialogs.py) · [Draft and comparison dialog](gui/views/assistant_dialog.py)
+Review before sending shows the profile, source, files and the Field / Value / Note tree, with AI answers, declarations and optional omissions under "Check these first". Edit in browser, Close and Approve & send have separate effects. [Question, review, snapshot and recipe dialogs](gui/views/application_dialogs.py) · [Draft and comparison dialog](gui/views/assistant_dialog.py)
 
 ### Extending a screen
 
-Suppose a change asks for the employer's stated start date to be easier to find in Scout. Select a fictional result in the running Scout screen or a GUI fixture. Use the native capture as a layout reference and locate the existing "Start date" entry in `ScoutView.show_selected`. Move that entry earlier in the evidence pane. Read `item.evidence.get("start")`, preserve its source quote, escape both strings and keep "Not stated" when the employer supplied no date. Use the existing text browser and leave "Prepare application" tied to the selected posting's eligibility. Check one missing date, a long source quote, keyboard selection and a compact window. The same approach works for other evidence fields already on that record. [Scout layout reference](docs/design/scout.png) · [Evidence renderer](gui/views/scout_view.py)
+Suppose a change asks for each poster to show when its application was last read back. Open Up next with the fictional records from `tools/capture_design.py`. `Poster` in `gui/views/upnext_view.py` builds the card: thumbnail, tag, employer, role, then the strip row. Add the time to the strip row as a `caption` label from `tv.ago(run.updated_at)`, only when the run has fields, and put the exact time in the tooltip. Keep the card at its fixed width: the strip takes the remaining space and the count stays whole. Check a poster with no fields, a long employer name, both appearances and the compact poster size, then regenerate the captures. The same approach works for the mini cards (`AppPage.mini`).
 
 ### Keyboard and accessibility
 
 | Scope | macOS behavior |
 | --- | --- |
-| Main window | ⌘1 Applications, ⌘2 Profile, ⌘3 Answers, ⌘4 Settings, ⌘5 Scout. ⌘N opens Applications and focuses Job link. ⌘F focuses application search. ⌘R invokes the selected application's enabled primary action. |
-| Focused application table | Return / Enter invokes the row action. Delete or Backspace starts the applicable confirmation for checked or selected records. Typing in a text editor retains normal editing behavior. |
+| Main window | ⌘1 Applications, ⌘2 Profile, ⌘3 Answers, ⌘4 Settings, ⌘5 Scout. ⌘N opens Applications and focuses the paste field. ⌘F opens List and focuses search. ⌘R invokes the hero's or the side panel's enabled primary action, or the selected row's in List. |
+| Up next | ← / → move the hero between waiting applications unless a text field has focus. Tab reaches posters; Return or Space opens one. |
+| Application page | Esc leaves a focused field, then returns to Up next. Steps are buttons with "Step 4: Questions, 2 of 5 resolved". |
+| Focused application table | Return / Enter invokes the row action. Delete or Backspace starts the applicable confirmation for checked or selected records. |
 | Profile / Answers | ⌘S saves inside Profile. Delete and Backspace in the Answers tree act on the selected answer or wording. |
-| Chart | Focus then ← / → turns it. Orbit labels and camera presets are buttons inside the chart. The caption supplies the selected orbit, employer and status or the track legend. Every consequential action has a native path. |
 
-Give icon-only or ellipsis controls an accessible name and tooltip. Show selection through shape, contrast and text as appropriate; status dots and planets pair their tone with a shape (ring, hollow, moon) and the exact label. Focused controls use 2 px `focus` borders; focused navigation items and inspector actions use amber or light borders on navy. Keep the text count beside the progress indicator and the full employer step in the accessible description. Scope custom editing shortcuts to the focused native editor or item view. [Window navigation](gui/main_window.py) · [Editing shortcuts](gui/shortcuts.py) · [Table, stepper and inspector](gui/views/tasks_view.py)
+Give icon-only or ellipsis controls an accessible name and tooltip. Posters and mini cards name employer, role and status; a drawn page names its step and how many fields it shows. Marks pair their tone with a shape and the exact label. Focused controls use 2 px `focus` borders; posters and rail buttons take the same border. Scope custom editing shortcuts to the focused native editor or item view. [Window navigation](gui/main_window.py) · [Editing shortcuts](gui/shortcuts.py)
 
 ## Do's and Don'ts
 
 ### Do
 
-- Do bind every planet, field count, question and receipt to the same run ID as the inspector.
+- Do bind every poster, drawn page, field count, question and receipt to the same run ID as the action beside it.
+- Do draw only fields Intern-Bot read back, and say so when a step hasn't been read.
 - Do retain the exact question, the reviewed value and who confirmed a submission in native text.
-- Do keep the decision and its action visible at compact width and with chart motion disabled.
+- Do keep the hero on what it shows until the student acts or moves it.
 - Do name the recipient, the data and the scope before a user sends context or approves an answer.
 
 ### Don't
 
-- Don't move a planet between orbits on a timer or without an engine checkpoint.
-- Don't represent an optional omission as a verified value, a send attempt as a receipt or a manual attestation as machine evidence: no moon without a recognized receipt, no Applied orbit for a send attempt alone.
-- Don't put personal form contents or a submit action in the scene bridge.
-- Don't use amber as decoration or as text on paper.
+- Don't use amber for anything but the student's turn, or as body text on paper.
+- Don't represent an optional omission as a verified value, a send attempt as a receipt or a manual attestation as machine evidence: no moon without a recognized receipt.
+- Don't put a second primary button in the hero, the side panel or the inspector.
+- Don't refuse answers because another application is running; queue the resume.
 
 ### Acceptance checklist for a UI change
 
-- [ ] At 1280 × 780 and 1040 × 660, select a long-named job with a full question. Read its status, reach the primary action and open secondary actions. Drag both splitters across the table's 420, 560 and 760 px thresholds.
-- [ ] Select a different row while one job runs. Filter and sort, switch Orbit / Bar field / List, click a planet and an orbit label, then select a track from the second page. The inspector, caption, chart and table agree on the visible application ID.
-- [ ] Load more applications than an orbit holds and confirm the selected one stays drawn and "+N more" appears. Compare mixed and wholly omitted bins, an unassessed row, and native verified/resolved counts. Confirm the question ring needs a real question.
-- [ ] Inspect a ready review while a different job runs. Read the full values. Distinguish uncertain send, employer receipt and manual confirmation in the chart and the inspector. Check that a second send is unavailable.
-- [ ] Test light and dark appearance, the system reduced-motion preference, the in-app toggle and the painted fallback. Navigate with the keyboard in List and confirm shortcuts stay scoped while an editor has focus.
+- [ ] At 1280 × 780 and 1040 × 660, in light and dark: the hero copy, its primary action and the dots fit; the side panel's answer cards fit without sideways scrolling; step labels and mini cards end in an ellipsis rather than clipping.
+- [ ] With one question, several questions, a ready application and a failure waiting, the hero shows them in that order and ← / → move between them. Saving an answer while another application runs queues its resume.
+- [ ] Open an application from a poster, change steps, press Esc twice. The breadcrumb, drawn page, scrubber and side panel agree on the application ID.
+- [ ] Compare a step with mixed and wholly omitted bins and an unread step. Confirm the question mark needs a real question and that uncertain send, employer receipt and manual confirmation stay distinct.
+- [ ] In List: filter, sort, check rows for bulk retry or delete, and operate by keyboard. Shortcuts stay scoped while an editor has focus.
 
-Run the existing [projection tests](tests/test_workshop.py), [GUI workflow tests](tests/test_gui.py), [theme contrast tests](tests/test_theme.py) and [keyboard tests](tests/test_shortcuts.py) for affected paths. Review the chart and native focus on macOS when changing rendering or interaction.
+Run the [Up next tests](tests/test_upnext.py), [GUI workflow tests](tests/test_gui.py), [theme contrast tests](tests/test_theme.py) and [keyboard tests](tests/test_shortcuts.py) for affected paths, then regenerate the captures with `.venv/bin/python tools/capture_design.py light` and `dark` and look at them.

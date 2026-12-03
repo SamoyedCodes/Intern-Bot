@@ -4,16 +4,21 @@ from datetime import datetime
 from threading import Event
 
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtCore import QUrl
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLineEdit,
+    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView, QLineEdit,
     QPlainTextEdit, QSplitter, QTextBrowser, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
 from core.automation.assistant import ai_config
-from core.scout import SG, Scout, ScoutSettings, consent_key, daily_due, deadline_expired, search_context, sort_key, source_rows, timestamp
-from gui.theme import MessageBar, ReadableTree, button, form_layout, label, station_heading
+from core.scout import SG, Scout, ScoutSettings, consent_key, daily_due, deadline_expired, posting_freshness, search_context, sort_key, source_rows, timestamp
+from gui.theme import TOKENS, MessageBar, ReadableTree, button, form_layout, label, station_heading
+
+
+def scan_time(value):
+    date = timestamp(value)
+    return date.astimezone(SG).strftime("%-d %b %Y, %H:%M SGT") if date else "Not stated"
 
 
 class ScoutWorker(QThread):
@@ -52,15 +57,15 @@ class ScoutView(QWidget):
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
         header = QHBoxLayout()
-        header.addWidget(station_heading("Opportunity scout", "intake", "Find openings, check the posting evidence, then send a job to Intake."), 1)
+        header.addWidget(station_heading("Opportunity scout", "intake", "Find openings and check the posting evidence before preparing an application."), 1)
         self.profiles = QComboBox()
         self.profiles.setAccessibleName("Scout profile")
         header.addWidget(self.profiles)
         self.scan_btn = button("Scan now", self.scan_now, "primary")
         header.addWidget(self.scan_btn)
         self.settings_btn = button("Search settings")
+        self.settings_btn.setObjectName("scoutSettings")
         self.settings_btn.setCheckable(True)
-        self.settings_btn.setChecked(True)
         header.addWidget(self.settings_btn)
         self.stop_btn = button("Stop scan", self.stop_scan)
         self.stop_btn.hide()
@@ -71,6 +76,7 @@ class ScoutView(QWidget):
 
         self.settings_panel = QWidget()
         form = form_layout()
+        form.setContentsMargins(0, 0, 0, 0)
         self.mode = QComboBox()
         for name, key in (("Internships", "internships"), ("Jobs", "jobs"), ("Both", "both")):
             self.mode.addItem(name, key)
@@ -87,6 +93,7 @@ class ScoutView(QWidget):
         self.daily = QCheckBox("Scan daily at 8:00 a.m. Singapore time, with catch-up while the app is open")
         form.addRow("", self.daily)
         actions = QHBoxLayout()
+        actions.setSpacing(6)
         actions.addWidget(button("Save search", self.save_search))
         actions.addWidget(button("Preview AI context…", self.preview))
         actions.addStretch()
@@ -95,6 +102,7 @@ class ScoutView(QWidget):
         layout.addWidget(self.settings_panel)
 
         search_key_row = QHBoxLayout()
+        search_key_row.setContentsMargins(0, 0, 0, 0)
         self.brave_key = QLineEdit()
         self.brave_key.setEchoMode(QLineEdit.Password)
         self.brave_key.setPlaceholderText("Optional Brave Search API key")
@@ -106,8 +114,10 @@ class ScoutView(QWidget):
         layout.addWidget(self.key_panel)
         self.settings_btn.toggled.connect(self.settings_panel.setVisible)
         self.settings_btn.toggled.connect(self.key_panel.setVisible)
+        self.settings_panel.hide()
+        self.key_panel.hide()
         status_row = QHBoxLayout()
-        self.status = label("Set up an AI provider in Settings, then scan for opportunities.", "caption")
+        self.status = label(role="muted")
         status_row.addWidget(self.status, 1)
         self.history = QComboBox()
         self.history.addItems(["Latest scan", "All saved"])
@@ -126,15 +136,17 @@ class ScoutView(QWidget):
         self.results = ReadableTree()
         self.results.setHeaderLabels(["Opportunity", "Organisation", "Type", "Hours", "Deadline"])
         self.results.setRootIsDecorated(True)
-        self.results.setColumnWidth(0, 290)
-        self.results.setColumnWidth(1, 170)
-        self.results.setColumnWidth(2, 85)
-        self.results.setColumnWidth(3, 130)
+        header = self.results.header()
+        header.setStretchLastSection(False)
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        for column, width in enumerate((140, 82, 104, 116), start=1):
+            self.results.setColumnWidth(column, width)
         self.results.itemSelectionChanged.connect(self.show_selected)
         split.addWidget(self.results)
         self.detail = QTextBrowser()
         self.detail.setAccessibleName("Posting evidence")
         self.detail.setOpenExternalLinks(True)
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self.show_selected)
         split.addWidget(self.detail)
         split.setSizes([680, 400])
         layout.addWidget(split, 1)
@@ -150,7 +162,6 @@ class ScoutView(QWidget):
         self.daily.toggled.connect(self.daily_toggled)
         self._loading = False
         self.refresh_profiles()
-        self.settings_btn.setChecked(not bool(self.store.get("scout:" + self.profile_name, {})))
         self.timer = QTimer(self, interval=30000, timeout=self.check_daily)
         self.timer.start()
         QTimer.singleShot(0, self.check_daily)
@@ -308,7 +319,7 @@ class ScoutView(QWidget):
             self.notice.notify("Check the AI provider, model, Keychain and priority source URLs before scanning.", "warning")
             return False
         self.worker = ScoutWorker(self.store, cfg, brave_key, name, profile.model_copy(deep=True), settings, self)
-        self.worker.progress.connect(self.status.setText)
+        self.worker.progress.connect(self.show_scan_progress)
         self.worker.completed.connect(self.completed)
         self.worker.failed.connect(lambda text: self.notice.notify(text, "danger"))
         self.worker.finished.connect(self.finished)
@@ -316,6 +327,7 @@ class ScoutView(QWidget):
         self.settings_panel.setEnabled(False)
         self.profiles.setEnabled(False)
         self.stop_btn.show()
+        self.stop_btn.setEnabled(True)
         self.status.setText(f"Scanning for {name}…")
         self.worker.start()
         return True
@@ -329,7 +341,10 @@ class ScoutView(QWidget):
             text += " Scan " + report["status"] + "; see coverage."
         self.notice.notify(text, "success" if report["status"] == "complete" else "warning")
         self.settings_btn.setChecked(False)
-        self.render()
+
+    def show_scan_progress(self, text):
+        if self.worker and not self.worker.stop.is_set():
+            self.status.setText(text)
 
     def finished(self):
         self.worker.deleteLater()
@@ -344,44 +359,65 @@ class ScoutView(QWidget):
             self.render()
 
     def render(self):
+        selected = self.selected()
+        selected_id = selected.id if selected and selected.profile_name == self.profile_name else None
+        self.results.blockSignals(True)
         self.results.clear()
         reports = self.store.scout_reports(self.profile_name)
         latest = reports[0] if reports else None
-        if latest:
-            status = "Interrupted · run Scan now to retry" if latest['status'] == 'running' and not self.worker else latest['status'].title()
-            self.status.setText(f"{status} · {latest['mode']} · {latest['checked']} postings checked · {latest['started_at'][:16]} SGT")
-            coverage = [f"{s['name']}: {s['status']}" for s in latest.get("sources", [])] + latest["issues"]
-            self.coverage.setPlainText("\n".join(coverage))
-            self.coverage.setVisible(bool(coverage))
+        if not self.worker:
+            if latest:
+                status = "interrupted · choose Scan now to retry" if latest["status"] == "running" else latest["status"]
+                checked = latest["checked"]
+                mode = self.mode.itemText(self.mode.findData(latest["mode"]))
+                self.status.setText(f"Last scan {status} · {mode} · {checked} {'posting' if checked == 1 else 'postings'} checked · "
+                                    f"{scan_time(latest['started_at'])}")
+            else:
+                self.status.setText("No scans for this profile yet.")
+        coverage = [f"{s['name']}: {s['status']}" for s in latest.get("sources", [])] + latest["issues"] if latest else []
+        self.coverage.setPlainText("\n".join(coverage))
+        self.coverage.setVisible(bool(coverage))
         items = self.store.opportunities(self.profile_name)
+        at = datetime.now(SG)
+        closed = {item.id for item in items if not item.active or deadline_expired(item.deadline, at)}
         if self.history.currentIndex() == 0:
             # Everything this scan verified as open, not only first sightings; older reports only recorded new ids.
             ids = set(latest.get("seen_ids", latest["new_ids"])) if latest else set()
-            items = [i for i in items if i.id in ids and i.active]
+            items = [i for i in items if i.id in ids and i.id not in closed]
         new = set(latest["new_ids"]) if latest else set()
-        at = datetime.now(SG)
         groups = {}
-        for item in sorted(items, key=lambda i: sort_key(i, at)):
+        first = current = None
+        for item in sorted(items, key=lambda i: (i.id in closed, sort_key(i, at))):
             deadline = timestamp(item.deadline)
             days = (deadline.astimezone(SG).date() - at.date()).days if deadline else None
-            group = "Closing within 14 days" if days is not None and 0 <= days <= 14 else {"recent": "Posted in the last 48 hours", "earlier": "Open · posted earlier", "undated": "Open leads · date unverified"}[item.freshness]
+            if item.id in closed:
+                group = "Closed"
+            elif days is not None and 0 <= days <= 14:
+                group = "Closing within 14 days"
+            else:
+                freshness = posting_freshness(timestamp(item.published), at)
+                group = {"recent": "Posted in the last 48 hours", "earlier": "Open · posted earlier", "undated": "Open leads · date unverified"}[freshness]
             if group not in groups:
-                groups[group] = QTreeWidgetItem(self.results, [group])
-                groups[group].setExpanded(True)
-            row = QTreeWidgetItem(groups[group], [item.title + (" · Closed" if not item.active else " · New" if item.id in new else ""), item.organisation,
+                parent = groups[group] = QTreeWidgetItem(self.results, [group])
+                parent.setFirstColumnSpanned(True)
+                font = parent.font(0)
+                font.setBold(True)
+                parent.setFont(0, font)
+                parent.setExpanded(True)
+            row = QTreeWidgetItem(groups[group], [item.title + (" · New" if item.id in new and item.id not in closed else ""), item.organisation,
                                    item.kind.title(), item.evidence.get("hours").value if item.evidence.get("hours") and item.evidence["hours"].value else "Not stated",
                                    item.deadline or "Not stated"])
             row.setData(0, Qt.UserRole, item)
-        self.detail.clear()
-        if not items:
-            self.detail.setPlainText("No results in this view. Run a scan, or choose All saved to see earlier opportunities.")
-        elif self.results.topLevelItemCount():
-            self.results.setCurrentItem(self.results.topLevelItem(0).child(0))
+            first = first or row
+            if item.id == selected_id:
+                current = row
+        self.results.setCurrentItem(current or first)
+        self.results.blockSignals(False)
         self.show_selected()
 
     def selected(self):
-        row = self.results.currentItem()
-        return row.data(0, Qt.UserRole) if row else None
+        rows = self.results.selectedItems()
+        return rows[0].data(0, Qt.UserRole) if rows else None
 
     def show_selected(self):
         item = self.selected()
@@ -389,11 +425,24 @@ class ScoutView(QWidget):
         self.prepare_btn.setEnabled(bool(item and item.active and not expired))
         self.open_btn.setEnabled(bool(item))
         if not item:
+            if self.results.topLevelItemCount():
+                hint = "Select an opportunity to see the posting evidence."
+            elif self.history.currentIndex() == 0:
+                hint = "No open results from the latest scan. Choose All saved to see earlier results, or run a new scan."
+            else:
+                hint = "No saved opportunities for this profile. Choose Scan now to find openings."
+            self.detail.setPlainText(hint)
             return
         escape = html.escape
-        parts = [f"<h3>{escape(item.title)}</h3><p>{escape(item.reason)}</p>",
-                 f'<p><a href="{escape(item.url, quote=True)}">{escape(item.organisation)} · Open source posting</a></p>',
-                 f"<p>Verified {escape(item.verified_at)} · First seen {escape(item.first_seen)}</p>"]
+        parts = [f"<h3>{escape(item.title)}</h3>"]
+        if expired or not item.active:
+            parts.append("<p><b>Deadline passed</b></p>" if expired else "<p><b>Posting closed</b></p>")
+        parts.extend([
+            f"<p>{escape(item.reason)}</p>",
+            f'<p><a href="{escape(item.url, quote=True)}" style="color: {TOKENS["info"]}">'
+            f'{escape(item.organisation)} · Open source posting</a></p>',
+            f"<p>Verified {scan_time(item.verified_at)}<br>First seen {scan_time(item.first_seen)}</p>",
+        ])
         for key, title in (("opening", "Applications"), ("eligibility", "Eligibility"), ("start", "Start date"),
                            ("duration", "Duration"), ("hours", "Working hours"), ("published", "Posted or updated"), ("deadline", "Deadline")):
             fact = item.evidence.get(key)
@@ -405,8 +454,10 @@ class ScoutView(QWidget):
 
     def prepare(self):
         item = self.selected()
-        if item and self.prepare_btn.isEnabled():
+        if item and item.active and not deadline_expired(item.deadline, datetime.now(SG)):
             self.prepare_requested.emit(item)
+        else:
+            self.show_selected()
 
     def open_posting(self):
         item = self.selected()
@@ -416,6 +467,7 @@ class ScoutView(QWidget):
     def stop_scan(self):
         if self.worker:
             self.worker.stop.set()
+            self.stop_btn.setEnabled(False)
             self.status.setText("Stopping after the current request…")
 
     def shutdown(self):
