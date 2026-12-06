@@ -30,6 +30,16 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.browser)
 
 
+def pytest_collection_finish(session):
+    if session.config.option.collectonly or os.environ.get("CODEX_SANDBOX") != "seatbelt":
+        return
+    if any(item.get_closest_marker("browser") for item in session.items):
+        raise pytest.UsageError(
+            'Chrome cannot start in the Codex macOS sandbox. Run pytest -m "not browser" '
+            'inside the sandbox and run pytest -m browser separately with approval.'
+        )
+
+
 def pytest_sessionfinish():
     LOOP.close()
 

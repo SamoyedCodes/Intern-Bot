@@ -4,6 +4,10 @@ Ben gave standing, explicit permission (2026-11-16): when a live test of an appl
 
 This covers only agreements that are mandatory to continue. Optional boxes (marketing, job alerts, talent communities) stay unticked, and it is not permission to submit an application.
 
+# Running tests in Codex
+
+In the Codex macOS shell sandbox, run `.venv/bin/python -m pytest -q -m "not browser"`. Run `.venv/bin/python -m pytest -q -m browser` separately with approval to run outside the shell sandbox.
+
 # Working on the interface
 
 Read [DESIGN.md](DESIGN.md) before changing a screen, a worker animation, or user-facing application states. The guide includes screenshots of the native app, component and layout rules, and a worked example for extending a workflow.
