@@ -62,5 +62,13 @@
     "pattern": [
       "^https://[a-z0-9-]+\\.darwinbox\\.(?:com|in)/ms/candidatev2/main/(?:careers/jobDetails|applications)/"
     ]
+  },
+  {
+    "id": "shopee",
+    "name": "Shopee",
+    "pattern": [
+      "^https://careers\\.shopee\\.sg/(job-detail/|apply\\?)"
+    ],
+    "receipt": "Successfully submitted!"
   }
 ]

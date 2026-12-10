@@ -629,7 +629,8 @@
         });
       },
     };
-    // A native adapter's hooks: annotate (labels the scanner can't infer), custom/choose/options (its own widgets), open (link to the form).
+    // A native adapter's hooks: annotate (labels the scanner can't infer), custom/choose/options (its own widgets), open (link to the form),
+    // root (its form, where the page has several).
     const site = [...nativeAdapters(R), ...recipeAdapters(R, config.recipe && [config.recipe])].find(a => a.id === config.adapter);
     const hooks = SITE_HOOKS[config.adapter] || {};
     // hold/busy: the adapter defers fills while the site rewrites the form itself (Monee parses the uploaded resume).

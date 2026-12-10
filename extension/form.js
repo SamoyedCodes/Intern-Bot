@@ -67,7 +67,9 @@ globalThis.internForm = ({config, hooks, handles, keys, report, site, stop}) => 
   }
   async function scan() {
     handles.clear();
-    const formRoots = [...document.querySelectorAll('form')].filter(e => visible(e) && !e.parentElement.closest('form'));
+    // A native adapter names its form where one application spans several (Shopee's five, one per section).
+    const own = site?.root?.();
+    const formRoots = own ? [own] : [...document.querySelectorAll('form')].filter(e => visible(e) && !e.parentElement.closest('form'));
     if (formRoots.length > 1) report('browser', 'More than one form is present. Choose a single application form before autofilling.');
     const root = config.adapter === 'account' ? internAccount.controls().root : formRoots.length === 1 ? formRoots[0] : document;
     if (formRoots.length > 1 && config.adapter !== 'account') {

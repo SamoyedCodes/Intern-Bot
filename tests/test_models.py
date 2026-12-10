@@ -84,6 +84,10 @@ def test_job_identity_keeps_the_job_selecting_query(first, second):
     ('https://cliffordcapital.darwinbox.com/ms/candidatev2/main/applications/a6b191bcb9b3dd?title=Intern', 'Darwinbox'),
     ('https://cliffordcapital.darwinbox.com/ms/candidatev2/main/auth/login', ''),  # The account flow signs in here; the adapter stays out.
     ('https://cliffordcapital.darwinbox.com.evil.test/ms/candidatev2/main/applications/a6b191bcb9b3dd', ''),
+    ('https://careers.shopee.sg/job-detail/138075', 'Shopee'),
+    ('https://careers.shopee.sg/apply?id=J02213089&is_ats=true&job_type=0&application_form_id=17', 'Shopee'),
+    ('https://careers.shopee.sg/jobs?region_id=25&dept_id=11', ''),  # The board.
+    ('https://careers.shopee.sg.evil.test/apply?id=J1', ''),
     ('https://careers.example.test/job/1', ''),
     ('https://boards.greenhouse.io.evil.test/example/jobs/1', ''),
     ('https://jobs.lever.co.evil.test/example/1', ''),
@@ -121,3 +125,11 @@ def test_an_earlier_application_is_marked_applied_without_a_date():
     yours.mark_applied('you')
     assert earlier.is_done and earlier.pipeline == 'applied' and not earlier.submitted_at
     assert yours.is_done and yours.submitted_at
+
+
+def test_shopee_section_is_its_job_id():
+    # Seen live: the apply link for the same form gained a dep_name between visits.
+    from core.automation.sites import policy_for
+    url = 'https://careers.shopee.sg/apply?id=J02173939&job_name=PM%20Intern&is_ats=true&job_type=0&application_form_id=17'
+    later = 'https://careers.shopee.sg/apply?id=J02173939&dep_name=Product%20Management&job_name=PM%20Intern&is_ats=true&job_type=0&application_form_id=17'
+    assert policy_for('shopee').section_url(url) == policy_for('shopee').section_url(later) == 'https://careers.shopee.sg/apply?id=J02173939'

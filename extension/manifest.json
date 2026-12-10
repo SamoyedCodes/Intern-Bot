@@ -8,7 +8,7 @@
   "background": {"service_worker": "background.js"},
   "content_scripts": [{
     "matches": ["https://*/*"],
-    "js": ["shared.js", "generated/scan.js", "generated/adapters.js", "adapters/monee.js", "adapters/successfactors.js", "adapters/internsg.js", "adapters/formsg.js", "adapters/eightfold.js", "adapters/bytedance.js", "adapters/careersgov.js", "adapters/talentconnect.js", "adapters/darwinbox.js", "adapters/recipe.js", "accounts.js", "uploads.js", "pickers.js", "form.js", "runtime.js"],
+    "js": ["shared.js", "generated/scan.js", "generated/adapters.js", "adapters/monee.js", "adapters/successfactors.js", "adapters/internsg.js", "adapters/formsg.js", "adapters/eightfold.js", "adapters/bytedance.js", "adapters/careersgov.js", "adapters/talentconnect.js", "adapters/darwinbox.js", "adapters/shopee.js", "adapters/recipe.js", "accounts.js", "uploads.js", "pickers.js", "form.js", "runtime.js"],
     "all_frames": true,
     "run_at": "document_idle"
   }],
