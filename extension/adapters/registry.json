@@ -55,5 +55,12 @@
       "^https://nus-talentconnect\\.app\\.kinobi\\.asia/jobs/[^/?#]+"
     ],
     "receipt": "You have applied this job successfully!"
+  },
+  {
+    "id": "darwinbox",
+    "name": "Darwinbox",
+    "pattern": [
+      "^https://[a-z0-9-]+\\.darwinbox\\.(?:com|in)/ms/candidatev2/main/(?:careers/jobDetails|applications)/"
+    ]
   }
 ]
