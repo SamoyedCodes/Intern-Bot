@@ -217,7 +217,7 @@ Nunito ships with the app (variable font, SIL Open Font License, `gui/fonts/`). 
 | Body / controls | 13 / 600 | Values, statuses, fields and buttons. Buttons use 800, primary 900. |
 | `caption` | 12 / 600, `text3` | Evidence, help, counts and notes under an item. |
 
-Write in sentence case. Keep long questions, answers and employer names as data. One-line places (posters, mini cards, page rows, step labels) end in an ellipsis and carry the full text in the tooltip; the hero, question cards and the review tree wrap. [Shared labels](gui/theme.py) · [Up next widgets](gui/views/upnext_view.py)
+Write in sentence case. Keep long questions, answers and employer names as data. One-line places (posters, mini cards, page rows, step labels) end in an ellipsis and carry the full text in the tooltip; the hero, question cards and the review tree wrap. [Shared labels](gui/theme.py) · [Up next widgets](gui/views/upnext_view.py) · [Drawn pages and steps](gui/views/drawn_form.py)
 
 ## Layout
 
@@ -306,13 +306,13 @@ The drawn page behind the hero is the step the application stopped on. With noth
 | Running | Its stage and recent events. | Pause. |
 | Anything else | Open items and messages. | The applicable action, disabled while another application runs except "I submitted it". |
 
-**Resuming after answers.** Saving answers while another application runs never refuses: the application joins the queue as a resume, leaves the Up next shelf for "Intern-Bot is on it" with a "Resumes next" tag, and starts as soon as the running one finishes. Pause clears pending resumes. [Up next and the application page](gui/views/upnext_view.py) · [Controller and engine wiring](gui/views/tasks_view.py)
+**Resuming after answers.** Saving answers while another application runs never refuses: the application joins the queue as a resume, leaves the Up next shelf for "Intern-Bot is on it" with a "Resumes next" tag, and starts as soon as the running one finishes. Pause clears pending resumes. [Up next and the application page](gui/views/upnext_view.py) · [Queue](gui/views/queue_runner.py) · [Controller and engine wiring](gui/views/tasks_view.py)
 
-**List inspector.** A selected row opens the inspector with employer, role, status and platform, a numbered checklist of what needs the student ("N things need you", "Resolve in any order" when there are several, each question with a Resolve), one immediate action, and step or field evidence. Up to three items show; "and N more" points at the action, which answers them all. Other eligible actions sit under the more menu.
+**List inspector.** A selected row opens the inspector with employer, role, status and platform, a numbered checklist of what needs the student ("N things need you", "Resolve in any order" when there are several, each question with a Resolve), one immediate action, and step or field evidence. Up to three items show; "and N more" points at the action, which answers them all. Other eligible actions sit under the more menu. Right-clicking a row offers the same actions, plus **Mark as applied by you…** for an application the student sent without Intern-Bot: it becomes "Submitted by you", and no recipe learns the open tab as a confirmation page.
 
 ### Status, marks and meaning
 
-Read the label, tone and filter group from `status_meta` and the mark from `mark_of`. Editing the user's tracking stage changes the tracker, independently of these engine facts. [Record schema](core/automation/models.py) · [Status and actions](gui/views/tasks_view.py)
+Every view reads a run's state from one `phase(run)`, then the label, tone and filter group from `status_meta` and the mark from `mark_of`. Editing the user's tracking stage changes the tracker, independently of these engine facts. [Record schema](core/automation/models.py) · [Status](gui/status.py) · [Actions](gui/views/run_actions.py)
 
 | Model evidence | Mark | Native meaning |
 | --- | --- | --- |
@@ -322,8 +322,9 @@ Read the label, tone and filter group from `status_meta` and the mark from `mark
 | `failed` | `failed`, danger | Show the recorded blocker and its applicable recovery. |
 | `ready_for_review` | `ready` | "Ready to approve." Read the values through Review application. |
 | `submission_attempted`, awaiting confirmation | `sent`, needs | "Sent · receipt unconfirmed." Offer Check receipt and manual confirmation. The attempt blocks a second send and never counts as applied on its own. |
-| `submission_confirmed` | `applied`, success | "Applied." A recognized employer confirmation supplies this evidence. |
-| `submitted_by_user`, or a tracker stage past Saved | `dot`, success | "Submitted by you" or the tracker stage. No moon: the student attested it. |
+| `submitted_via` `bot` | `applied`, success | "Applied." A recognized employer confirmation supplies this evidence. |
+| `submitted_via` `earlier` | `applied`, success | "Already applied." The employer's page said this account had already applied ("You already applied for this position."); nothing was sent. |
+| `submitted_via` `you`, or a tracker stage past Saved | `dot`, success | "Submitted by you" or the tracker stage. No moon: the student attested it. |
 | Archived, rejected or cancelled | `closed`, neutral | "Closed." |
 
 ### Drawing a form from its fields
@@ -344,7 +345,7 @@ Read the label, tone and filter group from `status_meta` and the mark from `mark
 
 Each strip represents one application or step. Its assessments, in stored order, are divided into at most 18 contiguous bins of nearly equal size (`field_bins`). Each bar's height encodes the verified fraction of its bin, from a low base for zero to full height for one, in `text2`. Any blocked or needs-input assessment turns the bar amber with a dot above it, even if the rest of the bin passed. A bin of optional fields deliberately left blank stays low in `border`. An unassessed record draws a dashed line and "–".
 
-For example, 36 assessments produce 18 two-field bins. A bin with one verified and one blocked field is half height, amber and flagged. Two omitted fields stay low and unflagged, and still count as **resolved** in the counts: show verified and omitted separately where the student decides. The scrubber's steps take widths in proportion to their field counts, with room for the step's name and its count. [Bin mapping and tests](tests/test_upnext.py)
+For example, 36 assessments produce 18 two-field bins. A bin with one verified and one blocked field is half height, amber and flagged. Two omitted fields stay low and unflagged, and still count as **resolved** in the counts: show verified and omitted separately where the student decides. The scrubber's steps take widths in proportion to their field counts, with room for the step's name and its count. [Bin mapping](gui/views/drawn_form.py) · [Tests](tests/test_upnext.py)
 
 ![The Halcyon Grid application page in light appearance: its Review step drawn from read-back fields, the scrubber with each step's bars, and the side panel listing what to check before Review application.](docs/design/approve.png)
 
@@ -362,7 +363,7 @@ For example, 36 assessments produce 18 two-field bins. A bin with one verified a
 | Destination | What to put first | Native pattern and reference |
 | --- | --- | --- |
 | **Profile** | Named profile, essential facts still missing, unsaved changes and Save profile. | Left section list and a growing form. Switching profiles saves valid edits. Existing applications keep their own snapshot. A snapshot edit names its one-application scope. [Profile capture](docs/design/profile.png) · [Profile view](gui/views/profile_view.py) |
-| **Answers** | The question, answer, profile, country and reuse scope. | Search questions, answers and alternate wordings. "AI · unconfirmed" stays visible until confirmation. Removing a wording and deleting the answer are distinct actions. "Organise with AI…" names what is sent before sending and previews each change with its own tick; answers that disagree are shown as "Needs you" and never applied. [Answers capture](docs/design/answers.png) · [AnswersView](gui/views/application_dialogs.py) |
+| **Answers** | The question, answer, profile, country and reuse scope. | Search questions, answers and alternate wordings. "AI · unconfirmed" stays visible until confirmation. Removing a wording and deleting the answer are distinct actions. "Organise with AI…" names what is sent before sending and previews each change with its own tick; answers that disagree are shown as "Needs you" and never applied. [Answers capture](docs/design/answers.png) · [AnswersView](gui/views/answers_view.py) |
 | **Settings** | What the option changes, which provider receives a request and what is stored locally. | Automation, AI assistance and Safety and privacy tabs. Mask keys. For connection tests show "Testing…" and a concrete result. [Settings capture](docs/design/settings.png) · [SettingsView](gui/main_window.py) |
 | **Scout** | Selected profile, search or scan state, grouped openings and source evidence. | Source, dates, quote and "Not stated" values in the evidence pane. "Prepare application" transfers the selected active, unexpired posting and its profile snapshot to Applications. [Scout capture](docs/design/scout.png) · [ScoutView](gui/views/scout_view.py) |
 
@@ -372,7 +373,7 @@ Review before sending shows the profile, source, files and the Field / Value / N
 
 ### Extending a screen
 
-Suppose a change asks for each poster to show when its application was last read back. Open Up next with the fictional records from `tools/capture_design.py`. `Poster` in `gui/views/upnext_view.py` builds the card: thumbnail, tag, employer, role, then the strip row. Add the time to the strip row as a `caption` label from `tv.ago(run.updated_at)`, only when the run has fields, and put the exact time in the tooltip. Keep the card at its fixed width: the strip takes the remaining space and the count stays whole. Check a poster with no fields, a long employer name, both appearances and the compact poster size, then regenerate the captures. The same approach works for the mini cards (`AppPage.mini`).
+Suppose a change asks for each poster to show when its application was last read back. Open Up next with the fictional records from `tools/capture_design.py`. `Poster` in `gui/views/upnext_view.py` builds the card: thumbnail, tag, employer, role, then the strip row. Add the time to the strip row as a `caption` label from `ago(run.updated_at)` (`gui/status.py`), only when the run has fields, and put the exact time in the tooltip. Keep the card at its fixed width: the strip takes the remaining space and the count stays whole. Check a poster with no fields, a long employer name, both appearances and the compact poster size, then regenerate the captures. The same approach works for the mini cards (`AppPage.mini`).
 
 ### Keyboard and accessibility
 

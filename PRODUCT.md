@@ -16,12 +16,12 @@ Intern-Bot is a local application desk. It keeps named profiles and approved ans
 
 ## Positioning
 
-Everything runs locally and the user stays in control of submission. Field values are read back and verified; AI answers are marked unconfirmed and block automatic submission; a submission only counts on a recognised employer receipt or the user's own confirmation.
+Everything runs locally and the user stays in control of submission. Field values are read back and verified; AI answers are marked unconfirmed and block automatic submission; a submission only counts on a recognised employer receipt, the employer's own "you already applied" page or the user's own confirmation.
 
 ## Operating Context
 
 - Main areas: Applications (Up next, an application page, List with the run queue), Scout (daily scans, verified postings), Profile, Answers, Settings.
-- Application states include Queued, In progress, Needs your answer, Ready for review, Submitted by you, Interviewing, Offer, Closed; teach flows for unsupported sites.
+- Application states include Queued, In progress, Needs your answer, Ready for review, Submitted by you, Already applied, Interviewing, Offer, Closed; teach flows for unsupported sites.
 - Keyboard-driven: ⌘N new application, ⌘R run, ⌘S save profile, ⌘5 Scout.
 - Follows macOS light and dark appearance.
 

@@ -45,7 +45,7 @@ class AssistantDialog(QDialog):
         layout.addWidget(label("Review and edit exactly what will be sent to your local model; nothing leaves this Mac." if local else
                                f"Review and edit exactly what will be sent to the {name} API. Contact details, file contents and credentials are left out, and names, "
                                "emails, phone numbers and links in your career facts are masked, but other free text may still be personal.", "muted"))
-        profiles = store.profiles() if mode == "compare" else {run.profile_name: run.profile_snapshot or store.profiles()[store.get("active_profile", "Default")]}
+        profiles = store.profiles() if mode == "compare" else {run.profile_name: run.profile_snapshot or store.profiles()[store.settings().active_profile]}
         context = {"question": question, "company": run.company, "role": run.role,
                    "job_description": run.job_description, "profiles": {name: career_facts(p) for name, p in profiles.items()}}
         layout.addWidget(label("Context to send", "overline"))

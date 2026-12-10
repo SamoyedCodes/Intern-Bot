@@ -52,7 +52,7 @@ class ScoutView(QWidget):
         self._loading = True
         self._closing = False
         self._paused = set()
-        self.profile_name = store.get("active_profile", "Default")
+        self.profile_name = store.settings().active_profile
         layout = QVBoxLayout(self)
         layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(12)
@@ -272,7 +272,7 @@ class ScoutView(QWidget):
             self.notice.notify("Paste a Brave Search API key first.", "warning")
             return
         try:
-            self.store._vault().set("brave-search-api-key", self.brave_key.text().strip())
+            self.store.vault.set("brave-search-api-key", self.brave_key.text().strip())
             self.brave_key.clear()
             self.notice.notify("Search key saved to the system keychain.", "success")
         except Exception:
@@ -313,7 +313,7 @@ class ScoutView(QWidget):
                     return False
                 settings = self.saved_settings(name)
             source_rows(settings)
-            brave_key = self.store._vault().get("brave-search-api-key") or ""
+            brave_key = self.store.vault.get("brave-search-api-key") or ""
             self.store.put("scout-last-attempt:" + name, (at or datetime.now(SG)).astimezone(SG).date().isoformat())
         except Exception:
             self.notice.notify("Check the AI provider, model, Keychain and priority source URLs before scanning.", "warning")

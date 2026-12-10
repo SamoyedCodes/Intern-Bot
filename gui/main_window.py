@@ -1,6 +1,5 @@
 from core.automation.assistant import DEFAULT_PROVIDER, PROVIDERS, ai_config, endpoint, is_local, check_connection
-from core.automation.models import site_key
-from core.storage.local_store import LocalStore
+from core.storage.local_store import AutomationOptions, LocalStore
 
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QGuiApplication, QIcon, QKeySequence
@@ -16,14 +15,13 @@ from PySide6.QtWidgets import (
     QScrollArea,
     QStackedWidget,
     QTabWidget,
-    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
 
 from gui.theme import form_layout, MessageBar, button, card, label, line_icon, mark_icon, shortcut, station_heading
 from gui.shortcuts import install_edit_shortcuts
-from gui.views.application_dialogs import AnswersView
+from gui.views.answers_view import AnswersView
 from gui.views.assistant_dialog import AssistWorker
 from gui.views.profile_view import ProfileView
 from gui.views.tasks_view import TasksView, status_meta
@@ -59,15 +57,15 @@ class SettingsView(QWidget):
             scroll.setWidget(frame)
             tabs.addTab(scroll, name)
 
-        options = self.store.get("automation_options", {})
+        options = self.store.settings().automation_options
         frame, box = card()
         box.addWidget(label("Automation", "section"))
         self.auto_advance = QCheckBox("Continue automatically after each section is verified")
-        self.auto_advance.setChecked(options.get("auto_advance", True))
+        self.auto_advance.setChecked(options.auto_advance)
         box.addWidget(self.auto_advance)
         box.addWidget(label("When off, Intern-Bot pauses after every section so you can check it.", "caption"))
         self.reuse_answers = QCheckBox("Reuse answers you've approved")
-        self.reuse_answers.setChecked(options.get("reuse_answers", True))
+        self.reuse_answers.setChecked(options.reuse_answers)
         box.addWidget(self.reuse_answers)
         box.addWidget(label("Reused for the question and every wording matched to it, within the answer's scope, profile and country.", "caption"))
         for checkbox in (self.auto_advance, self.reuse_answers):
@@ -111,7 +109,7 @@ class SettingsView(QWidget):
         self.ai_facts.toggled.connect(self.save_facts)
         box.addWidget(self.ai_facts)
         self.ai_match = QCheckBox("Fill unknown and reworded questions with AI")
-        self.ai_match.setChecked(options.get("ai_match", True))
+        self.ai_match.setChecked(options.ai_match)
         self.ai_match.toggled.connect(self.save_options)
         box.addWidget(self.ai_match)
         box.addWidget(label("Factual questions only: essays, demographics, health, legal status, pay and consent questions are always left to you. "
@@ -139,7 +137,7 @@ class SettingsView(QWidget):
             self.key_status.setText("No key needed for a server on this Mac.")
             return
         try:
-            saved = bool(self.store._vault().get(f"{self.provider.currentData()}-api-key"))
+            saved = bool(self.store.vault.get(f"{self.provider.currentData()}-api-key"))
             self.key_status.setText("A key is stored in the system keychain." if saved else "No key saved yet.")
         except Exception:
             self.key_status.setText("Couldn't read the system keychain.")
@@ -213,9 +211,8 @@ class SettingsView(QWidget):
         self.notice.notify(f"AI requests now use {self.provider.currentText()}.", "success")
 
     def save_options(self):
-        self.store.put("automation_options", {"browser": "chromium",
-                       "auto_advance": self.auto_advance.isChecked(), "reuse_answers": self.reuse_answers.isChecked(),
-                       "ai_match": self.ai_match.isChecked()})
+        self.store.put("automation_options", AutomationOptions(auto_advance=self.auto_advance.isChecked(), reuse_answers=self.reuse_answers.isChecked(),
+                                                               ai_match=self.ai_match.isChecked()).model_dump())
         self.notice.notify("Saved. New applications use these defaults.", "success")
 
     def save_model(self):
@@ -231,7 +228,7 @@ class SettingsView(QWidget):
             self.notice.notify(f"Paste a {self.provider.currentText()} API key before saving.", "warning")
             return
         try:
-            self.store._vault().set(f"{self.provider.currentData()}-api-key", api_key)
+            self.store.vault.set(f"{self.provider.currentData()}-api-key", api_key)
             self.save_model()
         except Exception:
             self.notice.notify("Couldn't save the key to the system keychain. Nothing was written to disk.", "danger")

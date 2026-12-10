@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.automation.accounts import DEFAULT_CATCHALL_FORMAT, login_address
-from core.automation.models import ApplicantProfile, ats_name, canonical_url, site_key, account_context
+from core.automation.models import ApplicantProfile, ats_name, site_key, account_context
 from core.storage.local_store import LocalStore
 from core.storage.onepassword import VAULT
 from core.storage.vault import TOKEN_KEY
@@ -33,7 +33,7 @@ class ProfileView(QWidget):
         self.profile_names.setAccessibleName("Profile")
         self.profile_names.setMinimumWidth(160)
         self.profile_names.addItems(self.store.profiles())
-        self.profile_names.setCurrentText(self.store.get("active_profile", "Default"))
+        self.profile_names.setCurrentText(self.store.settings().active_profile)
         self.profile_names.currentTextChanged.connect(self.switch_profile)
         header.addWidget(self.profile_names)
         menu = QMenu(self)
@@ -59,7 +59,7 @@ class ProfileView(QWidget):
         layout.addLayout(status)
         self.notice = MessageBar()
         layout.addWidget(self.notice)
-        self.editor = ProfileEditor(ApplicantProfile.model_validate(self.store.get("verified_profile", {})))
+        self.editor = ProfileEditor(self.store.profile())
         self.editor.add_section("Employer accounts", self._credentials_page())
         self.editor.changed.connect(lambda: self.set_dirty(True))
         layout.addWidget(self.editor, 1)
@@ -95,7 +95,7 @@ class ProfileView(QWidget):
         return True
 
     def switch_profile(self, name):
-        old_name = self.store.get("active_profile", "Default")
+        old_name = self.store.settings().active_profile
         try:
             self._save(old_name, self.editor.profile())
             profile = self.store.profiles()[name]
@@ -167,9 +167,9 @@ class ProfileView(QWidget):
         self.token.setPlaceholderText("ops_… (saved to the macOS keychain)")
         self.site = QLineEdit()
         self.site.setPlaceholderText("company.wd1.myworkdayjobs.com")
-        self.catchall = QLineEdit(self.store.get("catchall_domain", ""))
+        self.catchall = QLineEdit(self.store.settings().catchall_domain)
         self.catchall.setPlaceholderText("applications.example.com (optional)")
-        self.catchall_format = QLineEdit(self.store.get("catchall_format", ""))
+        self.catchall_format = QLineEdit(self.store.settings().catchall_format)
         self.catchall_format.setPlaceholderText(DEFAULT_CATCHALL_FORMAT)
         for text, widget in [("Service account token", self.token), ("Employer site", self.site), ("Catch-all domain", self.catchall), ("Catch-all address", self.catchall_format)]:
             form.addRow(text, widget)
@@ -180,7 +180,7 @@ class ProfileView(QWidget):
         self.address_preview = label(role="caption")
         box.addWidget(self.address_preview)
         self.auto_create = QCheckBox("Create employer accounts automatically when no login is saved")
-        self.auto_create.setChecked(self.store.get("auto_create_accounts", self.store.get("auto_create_workday_accounts", False)))
+        self.auto_create.setChecked(self.store.settings().auto_create_accounts)
         self.auto_create.setToolTip("1Password generates and stores the login, the bot creates the account, then waits for you to verify the email.")
         box.addWidget(self.auto_create)
         for widget in (self.catchall, self.catchall_format):
@@ -220,7 +220,7 @@ class ProfileView(QWidget):
         self.store.put("auto_create_accounts", self.auto_create.isChecked())
 
     def show_token_status(self):
-        saved = bool(self.store._vault().get(TOKEN_KEY))
+        saved = bool(self.store.vault.get(TOKEN_KEY))
         self.token_status.setText("Service account token saved." if saved else
                                   f"No token yet. Create a 1Password service account with access to “{VAULT}” only, then paste its token.")
 
@@ -230,7 +230,7 @@ class ProfileView(QWidget):
         if not token:
             self.notice.notify("Paste a 1Password service account token first.", "warning")
             return
-        vault = self.store._vault()
+        vault = self.store.vault
         previous = vault.get(TOKEN_KEY)
         try:
             vault.set(TOKEN_KEY, token)
@@ -244,7 +244,7 @@ class ProfileView(QWidget):
 
     def check_credential(self):
         try:
-            value = self.store._vault().credential(self.credential_site())
+            value = self.store.vault.credential(self.credential_site())
         except RuntimeError as exc:
             self.notice.notify(str(exc), "danger")
             return
@@ -259,7 +259,7 @@ class ProfileView(QWidget):
         try:
             site = self.credential_site()
             username = login_address(account_context(site).tenant.split('/')[-1], self.editor.profile().email, self.catchall.text(), self.catchall_format.text())
-            self.store._vault().save_credential(site, username, None, "new")
+            self.store.vault.save_credential(site, username, None, "new")
             self.save_account_settings()
             self.notice.notify(f"1Password generated and saved a login for {username}. The bot creates the employer account on the next run.", "success")
         except RuntimeError as exc:
@@ -268,7 +268,7 @@ class ProfileView(QWidget):
             self.notice.notify(str(exc) if "1Password" in str(exc) else "Enter a valid employer login URL and your email or catch-all domain first.", "warning")
 
     def import_keychain_logins(self):
-        vault = self.store._vault()
+        vault = self.store.vault
         # ponytail: the keychain can't list its keys, so only employers with a saved application are found.
         sites = sorted({site_key(run.job_url) for run in self.store.runs() if ats_name(run.job_url) == "Workday"})
         imported = skipped = 0

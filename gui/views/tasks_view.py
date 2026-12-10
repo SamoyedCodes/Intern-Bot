@@ -1,331 +1,31 @@
 """Applications: Up next (what waits on you, then one application's page) and List, over one sequential queue."""
 import re
-import subprocess
-import sys
 from datetime import datetime, timedelta, timezone
 from html import escape
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QGuiApplication, QIcon, QKeySequence, QPainter, QPen
+from PySide6.QtCore import QEvent, QSize, QTimer, Qt, Signal
+from PySide6.QtGui import QIcon, QKeySequence
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog,
-    QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QMenu, QMessageBox, QPlainTextEdit, QProgressBar, QScrollArea,
-    QFrame, QSizePolicy, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QTableWidget, QTableWidgetItem,
-    QToolButton, QVBoxLayout, QWidget,
+    QAbstractItemView, QButtonGroup, QCheckBox, QComboBox, QDialog, QFrame, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QMenu, QMessageBox,
+    QPlainTextEdit, QProgressBar, QScrollArea, QSizePolicy, QSplitter, QStackedWidget, QTableWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from core.automation.assistant import ai_config
-from core.automation.recipes import build_from_capture, recipe_for
-from core.automation.self_teach import consent_text
-from core.automation.models import ACCOUNT_STAGES, ApplicantProfile, ApplicationRun, InterventionRequest, ats_name, canonical_url, job_identity, now, site_key
-from core.automation.review import review_values
+from core.automation.recipes import recipe_for
+from core.automation.models import ApplicantProfile, InterventionRequest, ats_name, canonical_url, job_identity, now, site_key, stable_application_url
 from core.automation.service import AutomationService
 from core.storage.local_store import LocalStore
-from core.tracker import PIPELINE, export_csv, import_csv
-from gui.theme import TOKENS, form_layout, FlowLayout, MessageBar, button, card, dot_icon, label, line_icon, mark_icon, more_button, restyle, shortcut, station_heading
-from gui.views.application_dialogs import ProfileDialog, RecipeReviewDialog, ReviewDialog, RunDetailsDialog
+from core.tracker import PIPELINE
+from gui.theme import form_layout, MessageBar, button, card, label, line_icon, mark_icon, more_button, restyle, shortcut
+from gui.views.drawn_form import ai_refs
+from gui.views.queue_runner import QueueRunner
+from gui.views.run_actions import RunActions
+from gui.views.task_widgets import CountCell, Item, Stepper, TaskDialog, duration
+from gui.status import RunQueue, ago, awaiting_verification, detail_stage, mark_of, next_step, open_items, receipt_unconfirmed, status_meta, todo_text, unsupported
 
-BULK_LABELS = {"retry": "Retry failed", "restart": "Restart from beginning", "cancel": "Cancel tasks", "delete": "Delete tasks"}
 GROUPS = ("All", "Needs you", "In progress", "Applied", "Closed")
-STATUS = {
-    "queued": ("Queued", "neutral", "In progress"),
-    "running": ("Preparing…", "info", "In progress"),
-    "ready_for_review": ("Ready to approve", "ready", "Needs you"),
-    "failed": ("Failed", "danger", "Needs you"),
-    "cancelled": ("Cancelled", "neutral", "Closed"),
-}
-FINISHED = {
-    "needs_input": ("{} needs your input.", "warning"),
-    "ready_for_review": ("{} is ready to approve. Review what was filled, then send it from here.", "success"),
-    "failed": ("{} stopped with an error. Open it to see why.", "danger"),
-}
 
 
-def receipt_unconfirmed(run):
-    """Send was clicked once but no employer receipt was recognized: never offer Send again."""
-    return run.submission_attempted and not run.is_submitted
-
-
-def unsupported(run):
-    """Stopped because no adapter or recipe knows this site: it can be taught."""
-    return run.status == "needs_input" and any(i.message.startswith("No supported application form") for i in run.interventions)
-
-
-def awaiting_verification(run):
-    return run.status == "needs_input" and any(i.kind == "activation" for i in run.interventions)
-
-
-def desktop_notification(title, text):
-    if sys.platform == "darwin":
-        # Values travel as argv, never as AppleScript source.
-        subprocess.Popen(["osascript", "-e", "on run argv", "-e", "display notification (item 2 of argv) with title (item 1 of argv)", "-e", "end run", title, text],
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-
-def status_meta(run):
-    """(label, tone, filter group) for a run: the single source of truth for status display."""
-    if run.pipeline in {"rejected", "archived"}:
-        return run.pipeline.title(), "neutral", "Closed"
-    if run.pipeline not in {"saved", "applied"}:
-        return run.pipeline.title(), "success", "Applied"
-    if run.is_submitted or run.submitted_at or run.pipeline == "applied":
-        return ("Submitted by you" if run.submitted_by_user else "Applied"), "success", "Applied"
-    if receipt_unconfirmed(run):
-        return "Sent · receipt unconfirmed", "warning", "Needs you"
-    if awaiting_verification(run):
-        return "Waiting for email verification", "warning", "Needs you"
-    if run.status == "needs_input":
-        return ("Needs your answer" if any(i.question for i in run.interventions) else "Needs attention"), "warning", "Needs you"
-    return STATUS[run.status]
-
-
-def open_items(run):
-    """What a run needs from you, one (title, detail, question) per item: the To do column counts them and the inspector lists them."""
-    if status_meta(run)[2] != "Needs you":
-        return []
-    if unsupported(run):
-        return [("Teach this site", "It needs a filling guide. Teach it once, or choose Fill with AI from More actions.", "")]
-    items = {}
-    for i in run.interventions:
-        # The answer dialog asks a tick-all-that-apply list ("Question — Option") as one question.
-        title = (i.question.rsplit(" — ", 1)[0] if i.field_kind == "checkbox" else i.question) or i.message
-        items.setdefault(title, (title, i.message if i.question else "", i.question))
-    if items:
-        return list(items.values())
-    if receipt_unconfirmed(run):
-        return [("Check the employer's confirmation", "It was sent once. Intern-Bot won't send it again.", "")]
-    if run.status == "ready_for_review":
-        return [("Approve and send", f"{sum(f.disposition == 'verified' for f in run.fields.values())} fields checked", "")]
-    return [(status_meta(run)[0], "", "")]
-
-
-def todo_text(run, items):
-    """The To do cell: '3 to resolve', '1 question', '1 approval', '1 retry'."""
-    n = len(items)
-    if not n:
-        return ""
-    if run.status == "ready_for_review" and not receipt_unconfirmed(run):
-        return f"{n} approval"
-    if run.status == "failed" and n == 1:
-        return "1 retry"
-    if all(i.question and i.kind == "answer" for i in run.interventions):
-        return f"{n} question" + ("s" if n > 1 else "")
-    return f"{n} to resolve"
-
-
-def ago(iso):
-    try:
-        seconds = int((datetime.now(timezone.utc) - datetime.fromisoformat(iso)).total_seconds())
-    except (TypeError, ValueError):
-        return iso[:10]
-    if seconds < 60:
-        return "Just now"
-    if seconds < 3600:
-        return f"{seconds // 60} min ago"
-    if seconds < 86400:
-        return f"{seconds // 3600} h ago"
-    return f"{seconds // 86400} d ago" if seconds < 7 * 86400 else iso[:10]
-
-
-def stage_text(run):
-    if run.stage not in ACCOUNT_STAGES and 0 <= run.step < len(run.steps):
-        return f"{run.steps[run.step]} · step {run.step + 1} of {len(run.steps)}"
-    if run.stage == "start":
-        return "Not started"
-    stage = "Application form" if run.stage.startswith("form_") else run.stage.replace("_", " ")
-    return stage[:1].upper() + stage[1:]
-
-
-def duration(seconds):
-    minutes, seconds = divmod(int(seconds), 60)
-    return f"{minutes} min {seconds} s" if minutes else f"{seconds} s"
-
-
-class Stepper(QWidget):
-    """The site's own steps as dots on a line: done, current (ringed, bold) and still to come."""
-
-    def __init__(self):
-        super().__init__()
-        self.steps, self.current = [], -1
-        font = QFont(self.font())
-        font.setPixelSize(11)
-        self.setFont(font)
-        self.setFixedHeight(22 + 3 * self.fontMetrics().height())
-
-    def set_steps(self, steps, current):
-        self.steps, self.current = steps, current
-        self.setToolTip("\n".join(f"{i + 1}. {name}" for i, name in enumerate(steps)))
-        self.setAccessibleName("Application progress")
-        self.setAccessibleDescription((f"Step {current + 1} of {len(steps)}: {steps[current]}. " if 0 <= current < len(steps) else "") + "; ".join(steps))
-        self.update()
-
-    def paintEvent(self, _):
-        if not self.steps:
-            return
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing)
-        width, y = self.width() / len(self.steps), 9
-        accent, muted = QColor(TOKENS["panel_button"]), QColor(TOKENS["panel_line"])
-        painter.setPen(QPen(muted, 2))
-        painter.drawLine(QPointF(width / 2, y), QPointF(self.width() - width / 2, y))
-        if self.current > 0:
-            painter.setPen(QPen(accent, 2))
-            painter.drawLine(QPointF(width / 2, y), QPointF(width / 2 + self.current * width, y))
-        # The current step is also written in full above the diagram.
-        font = QFont(self.font())
-        font.setBold(True)
-        font.setPixelSize(11)
-        for i, name in enumerate(self.steps):
-            center = QPointF(width / 2 + i * width, y)
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(accent if i <= self.current else muted)
-            radius = 8 if i == self.current else 5
-            painter.drawEllipse(center, radius, radius)
-            if i == self.current:
-                painter.setBrush(QColor(TOKENS["panel"]))
-                painter.drawEllipse(center, 3, 3)
-            font.setBold(i == self.current)
-            painter.setFont(font)
-            painter.setPen(QColor(TOKENS["panel_text" if i == self.current else "panel_muted"]))
-            name = " ".join(QFontMetrics(font).elidedText(word, Qt.ElideRight, int(width) - 4) for word in name.split())
-            painter.drawText(QRectF(i * width + 2, y + 13, width - 4, self.height() - y - 13), Qt.AlignHCenter | Qt.AlignTop | Qt.TextWordWrap, name)
-
-
-class Item(QTableWidgetItem):
-    """Sorts by its UserRole + 1 key when present (timestamps), otherwise by text."""
-
-    def __lt__(self, other):
-        mine, theirs = self.data(Qt.UserRole + 1), other.data(Qt.UserRole + 1)
-        return mine < theirs if mine is not None and theirs is not None else self.text().casefold() < other.text().casefold()
-
-
-class CountCell(QStyledItemDelegate):
-    """To do as an amber pill (your turn), Fields as a short bar before its count."""
-
-    def paint(self, painter, option, index):
-        opt = QStyleOptionViewItem(option)
-        self.initStyleOption(opt, index)
-        text, opt.text = opt.text, ""
-        opt.widget.style().drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)  # row background and selection
-        if not text:
-            return
-        painter.save()
-        painter.setRenderHint(QPainter.Antialiasing)
-        rect = QRectF(option.rect.adjusted(8, 0, -8, 0))
-        painter.setPen(Qt.NoPen)
-        if index.column() == 4:
-            font = QFont(opt.font)
-            font.setPixelSize(12)
-            font.setWeight(QFont.DemiBold)
-            pill = QRectF(rect.left(), rect.center().y() - 10, min(rect.width(), QFontMetrics(font).horizontalAdvance(text) + 16), 20)
-            tone = QColor(TOKENS["warning"])
-            painter.setBrush(QColor(tone.red(), tone.green(), tone.blue(), 40))
-            painter.drawRoundedRect(pill, 10, 10)
-            painter.setFont(font)
-            painter.setPen(tone)
-            painter.drawText(pill, Qt.AlignCenter, text)
-        else:
-            share = index.data(Qt.UserRole + 1)
-            track = QRectF(rect.left(), rect.center().y() - 2, 40, 4)
-            painter.setBrush(QColor(TOKENS["border"]))
-            painter.drawRoundedRect(track, 2, 2)
-            painter.setBrush(QColor(TOKENS["success" if share >= 1 else "text2"]))
-            painter.drawRoundedRect(QRectF(track.left(), track.top(), track.width() * share, 4), 2, 2)
-            painter.setFont(opt.font)
-            painter.setPen(QColor(TOKENS["text2"]))
-            painter.drawText(rect.adjusted(48, 0, 0, 0), Qt.AlignVCenter | Qt.AlignLeft, text)
-        painter.restore()
-
-
-class TaskDialog(QDialog):
-    def __init__(self, parent=None, url=""):
-        super().__init__(parent)
-        self.store = parent.store if parent else LocalStore()
-        self.start_after = False
-        self.setWindowTitle("New application")
-        self.setMinimumWidth(560)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(12)
-        layout.addWidget(station_heading("New application", "intake", compact=True))
-        form = form_layout(10)
-        self.url, self.company, self.role = QLineEdit(), QLineEdit(), QLineEdit()
-        self.url.setPlaceholderText("https://company.wd1.myworkdayjobs.com/…")
-        self.role.setPlaceholderText("Internship")
-        self.detected = label(role="caption")
-        self.url.textChanged.connect(self.detect)
-        url_box = QVBoxLayout()
-        url_box.setSpacing(4)
-        url_box.addWidget(self.url)
-        url_box.addWidget(self.detected)
-        form.addRow("Job URL", url_box)
-        form.addRow("Company", self.company)
-        form.addRow("Role", self.role)
-        self.profile = QComboBox()
-        self.profile.addItems(self.store.profiles())
-        self.profile.setCurrentText(self.store.get("active_profile", "Default"))
-        form.addRow("Profile", self.profile)
-        self.mode = QComboBox()
-        self.mode.addItem("Classic · fills the form in the browser", "classic")
-        self.mode.addItem("Request · Workday API questions, then browser completion (beta)", "request")
-        form.addRow("Mode", self.mode)
-        layout.addLayout(form)
-        layout.addWidget(label("Company and role are read from the posting when left blank. Nothing is sent until you review and approve the filled application.", "caption"))
-        self.error = label()
-        self.error.setProperty("tone", "danger")
-        layout.addWidget(self.error)
-        buttons = QHBoxLayout()
-        buttons.addStretch()
-        buttons.addWidget(button("Cancel", self.reject, "ghost"))
-        buttons.addWidget(button("Add", lambda: self.validate(False)))
-        add_and_start = button("Add and prepare", lambda: self.validate(True), "primary")
-        add_and_start.setDefault(True)
-        buttons.addWidget(add_and_start)
-        layout.addLayout(buttons)
-        clipboard = url or QGuiApplication.clipboard().text().strip()
-        if clipboard.startswith("https://") and not any(c.isspace() for c in clipboard):
-            self.url.setText(clipboard)
-            self.url.selectAll()
-        self.detect()
-        self.url.setFocus()
-
-    def detect(self):
-        text, tone, message = self.url.text().strip(), "", ""
-        if text:
-            try:
-                canonical_url(text, supported_only=False)
-                name = ats_name(text)
-                # SuccessFactors career sites live on the employer's own domain (careers.cpf.gov.sg/job/<title>/<id>-en_GB/);
-                # their Apply button leads to sapsf.com, which is where the platform is confirmed.
-                tone, message = ("success", f"{name} · supported") if name else (
-                    "success", "Employer careers page · looks like SAP SuccessFactors, confirmed when Apply opens"
-                ) if re.search(r"/job/[^/?#]+/\d+(-[a-z]{2}_[A-Z]{2})?/?(\?|#|$)", text) else (
-                    "warning", "Unrecognized site · it opens for detection, and you may need to finish it manually")
-            except ValueError as exc:
-                tone, message = "danger", str(exc)
-        self.detected.setText(message)
-        restyle(self.detected, tone=tone)
-
-    def validate(self, start=False):
-        try:
-            canonical_url(self.url.text().strip(), supported_only=False)
-        except ValueError as exc:
-            self.error.setText(str(exc))
-            return
-        if self.mode.currentData() == "request" and ats_name(self.url.text().strip()) != "Workday":
-            self.error.setText("Request mode works with Workday postings only. Choose Classic for this site.")
-            return
-        self.start_after = start
-        self.accept()
-
-    def application(self):
-        return ApplicationRun(job_url=canonical_url(self.url.text().strip(), supported_only=False),
-                              company=self.company.text().strip(), role=self.role.text().strip() or "Internship",
-                              profile_name=self.profile.currentText(), profile_snapshot=self.store.profiles()[self.profile.currentText()],
-                              mode=self.mode.currentData(), **{**self.store.get("automation_options", {}), "browser": "chromium"})
-
-
-class TasksView(QWidget):
+class TasksView(QueueRunner, RunActions, QWidget):
     changed = Signal()
     open_profile = Signal(str)
 
@@ -338,13 +38,11 @@ class TasksView(QWidget):
         self.service.resume_ready.connect(self.resume_after_verification)
         self.tasks = []
         self._checked_ids = set()
-        self._queue = []
-        self._active_id = None
+        self.queue = RunQueue()
         self._closing = False
         self._shown_id = None
         self._stopped_id = None  # the run you paused or cancelled, so its stop doesn't notify you
         self._save_timer = QTimer(self, singleShot=True, interval=600, timeout=self.save_tracking)
-        self._resumes = set()  # answered while another application ran: they resume when it finishes
         self.ai = frozenset()
         self._pills = []
         layout = QVBoxLayout(self)
@@ -470,11 +168,11 @@ class TasksView(QWidget):
 
     def engine(self):
         """(mark, tone, words) for the engine: the application being filled, or idle."""
-        active = self._run(self._active_id)
+        active = self.run_by_id(self.queue.active)
         if active:
             verb = {"intake": "Opening", "fill": "Filling", "verify": "Checking", "dispatch": "Sending"}.get(active.work_phase, "Filling")
             step = f" · step {active.step + 1} of {len(active.steps)}" if 0 <= active.step < len(active.steps) else ""
-            waiting = len(self._queue)
+            waiting = len(self.queue.waiting)
             return "running", "info", f"{verb} {active.company or site_key(active.job_url)}{step}" + (f" · {waiting} queued" if waiting else "")
         return "queued", "neutral", "Idle"
 
@@ -528,7 +226,7 @@ class TasksView(QWidget):
         if index == 0:
             self.home.refresh()
         elif index == 1:
-            if self._run(self.page.run_id):
+            if self.run_by_id(self.page.run_id):
                 self.page.refresh()
             else:
                 self.show_page(0)
@@ -565,7 +263,7 @@ class TasksView(QWidget):
                 break
 
     def refresh_paste_profile(self):
-        name = self.store.get("active_profile", "Default")
+        name = self.store.settings().active_profile
         self.paste.setToolTip(f"Paste a job link and press Enter to prepare it with your active profile, {name}. Anything else searches. (⌘N)")
 
     def _build_chips(self):
@@ -599,21 +297,6 @@ class TasksView(QWidget):
             self.checklist.append(mark)
         box.addStretch()
         return frame
-
-    def _build_bulk_bar(self):
-        self.bulk_bar = QWidget()
-        self.bulk_bar.setObjectName("bulkBar")
-        row = FlowLayout(self.bulk_bar)  # the side column is far narrower than the four actions in one row
-        self.selection_count = QLabel()
-        row.addWidget(self.selection_count)
-        self.bulk_buttons = {}
-        for action, name in BULK_LABELS.items():
-            btn = button(name, lambda _, key=action: self.bulk_action(key),
-                         "danger" if action == "delete" else "secondary")
-            self.bulk_buttons[action] = btn
-            row.addWidget(btn)
-        row.addWidget(button("Clear selection", lambda: self.check_visible(False), "ghost"))
-        return self.bulk_bar
 
     def _build_table(self):
         self.table = QTableWidget(0, 7)
@@ -731,6 +414,7 @@ class TasksView(QWidget):
         self.report_action = self.detail_menu.addAction("Field report and history…", self.details)
         self.compare_action = self.detail_menu.addAction("Compare profiles with AI…", self.compare_profiles)
         self.replace_action = self.detail_menu.addAction("Replace link…", self.replace_link)
+        self.applied_action = self.detail_menu.addAction("Mark as applied by you…", self.mark_applied_outside)
         self.cancel_action = self.detail_menu.addAction("Stop and cancel automation", self.cancel)
         actions.addWidget(more_button(self.detail_menu))
         body.addLayout(actions)
@@ -853,32 +537,19 @@ class TasksView(QWidget):
                 self.store.save_run(run)
         self.render()
 
-    def _run(self, run_id):
+    def run_by_id(self, run_id):
         return next((r for r in self.tasks if r.id == run_id), None)
 
     def selected(self):
         rows = self.table.selectionModel().selectedRows()
-        return self._run(self.table.item(rows[0].row(), 0).data(Qt.UserRole)) if rows else None
+        return self.run_by_id(self.table.item(rows[0].row(), 0).data(Qt.UserRole)) if rows else None
 
     def mark(self, run):
-        from gui.views.upnext_view import mark_of
-        return mark_of(run, self._active_id)
+        return mark_of(run, self.queue.active)
 
     @staticmethod
     def status_label(run):
         return status_meta(run)[0]
-
-    @staticmethod
-    def next_step(run):
-        if run.interventions:
-            return run.interventions[0].message
-        if status_meta(run)[2] == "Applied":
-            return run.notes.strip().splitlines()[0] if run.notes.strip() else ""
-        if run.status == "ready_for_review":
-            return "Review what was filled, then approve & send"
-        if run.status == "running":
-            return f"{stage_text(run)} · {sum(f.disposition == 'verified' for f in run.fields.values())} fields verified"
-        return ""
 
     def render(self, select_id=None):
         if self._save_timer.isActive():
@@ -911,7 +582,7 @@ class TasksView(QWidget):
                 self.table.setItem(row, column, item)
             self.table.item(row, 3).setIcon(QIcon(mark_icon(*self.mark(run))))
             self.table.item(row, 4).setData(Qt.UserRole + 1, len(todo[run.id]))
-            self.table.item(row, 4).setToolTip(self.next_step(run))
+            self.table.item(row, 4).setToolTip(next_step(run))
             self.table.item(row, 5).setData(Qt.UserRole + 1, resolved / total if total else -1)
             self.table.item(row, 5).setToolTip(f"{resolved} of {total} fields resolved" if total else "No fields checked yet")
             self.table.item(row, 6).setData(Qt.UserRole + 1, run.updated_at)
@@ -941,7 +612,6 @@ class TasksView(QWidget):
         self.body.setCurrentIndex(1 if self.tasks else 0)
         if not self.tasks:
             self.refresh_empty()
-        from gui.views.upnext_view import ai_refs
         self.ai = ai_refs(self.store)
         self.refresh_pages()
         self.changed.emit()
@@ -953,7 +623,7 @@ class TasksView(QWidget):
 
     def setup_marks(self):
         try:
-            profile = ApplicantProfile.model_validate(self.store.get("verified_profile", {}))
+            profile = self.store.profile()
         except ValueError:
             profile = ApplicantProfile()
         return [mark_icon("dot", "success") if done else mark_icon("sent", "neutral")
@@ -1001,20 +671,21 @@ class TasksView(QWidget):
 
     def save_tracking(self, rerender=True):
         self._save_timer.stop()
-        run = self._run(self._shown_id)
-        if not run or run.id == self._active_id:
+        run = self.run_by_id(self._shown_id)
+        if not run or run.id == self.queue.active:
             return
         run.pipeline = self.stage.currentData()
         run.notes = self.notes.toPlainText()
         run.job_description = self.description.toPlainText()
-        if run.pipeline not in {"saved", "archived"} and not run.submitted_at:
+        # Moving it along the tracker dates the application, unless it has a date or was an earlier one (no date known).
+        if run.pipeline not in {"saved", "archived"} and not (run.submitted_at or run.is_submitted):
             run.submitted_at = now()
         self.store.save_run(run)
         if rerender:
             self.render()
 
     def refresh_detail(self):
-        run = self._run(self._shown_id)
+        run = self.run_by_id(self._shown_id)
         self.detail_body.setVisible(bool(run))
         self.detail_empty.setVisible(not run)
         if run:
@@ -1032,19 +703,7 @@ class TasksView(QWidget):
             total = len(run.fields)
             verified = sum(f.disposition == "verified" for f in run.fields.values())
             omitted = sum(f.disposition == "intentionally_omitted" for f in run.fields.values())
-            if run.submission_confirmed:
-                stage = "Employer receipt confirmed"
-            elif run.submitted_by_user:
-                stage = "Submission confirmed by you"
-            elif receipt_unconfirmed(run):
-                stage = "Check employer confirmation"
-            elif run.status == "ready_for_review":
-                stage = "Application prepared"
-            elif run.status == "needs_input" and any(i.question for i in run.interventions):
-                stage = "Waiting for your answer"
-            else:
-                stage = stage_text(run)
-            self.d_stage.setText(stage)
+            self.d_stage.setText(detail_stage(run))
             self.d_steps.set_steps(run.steps, run.step)
             self.d_steps.setVisible(bool(run.steps))
             self.d_bar.setVisible(bool(total) and not run.steps)
@@ -1062,7 +721,7 @@ class TasksView(QWidget):
             self.d_bar.setAccessibleName(self.d_progress.text())
             self.d_profile.setText(f"Prepared with profile: {run.profile_name}")
             for widget in (self.stage, self.notes, self.description):
-                widget.setEnabled(run.id != self._active_id)
+                widget.setEnabled(run.id != self.queue.active)
         self.update_actions()
 
     def show_todo(self, run, items):
@@ -1106,10 +765,10 @@ class TasksView(QWidget):
         self.todo_more.setVisible(n > len(shown))
 
     def update_actions(self):
-        run = self._run(self._shown_id)
-        busy = bool(self._active_id)
-        active = bool(run) and run.id == self._active_id
-        done = bool(run) and (run.is_submitted or bool(run.submitted_at) or run.pipeline != "saved")
+        run = self.run_by_id(self._shown_id)
+        busy = bool(self.queue.active)
+        active = bool(run) and run.id == self.queue.active
+        done = bool(run) and run.is_done
         idle = bool(run) and not active and not done
         status = run.status if run else ""
         self.pause_btn.setVisible(active)
@@ -1154,9 +813,11 @@ class TasksView(QWidget):
         self.compare_action.setEnabled(bool(run) and not busy)
         self.cancel_action.setEnabled(bool(run) and not done and status != "cancelled")
         self.replace_action.setEnabled(idle and not busy and not sent)
+        self.applied_action.setVisible(bool(run) and not done and self.submitted_btn not in self._available_actions)
+        self.applied_action.setEnabled(not active)
         self.edit_btn.setEnabled(idle and not busy and not run.submission_attempted)
         self.delete_btn.setEnabled(bool(run) and self.eligible(run, "delete"))
-        queueable = len(self._queueable())
+        queueable = len(self.queueable())
         self.run_queue.setText(f"Run queue ({queueable})" if queueable else "Run queue")
         self.run_queue.setEnabled(bool(queueable))
 
@@ -1174,7 +835,7 @@ class TasksView(QWidget):
         """The label update_actions gives a run's first action, for a run that need not be selected."""
         if self.service.is_teaching(run.id):
             return "Finish teaching"
-        if run.is_submitted or run.submitted_at or run.pipeline != "saved":
+        if run.is_done:
             return ""
         draft = recipe_for(self.store, run.job_url, approved=False)
         if draft and not draft.approved:
@@ -1195,15 +856,13 @@ class TasksView(QWidget):
 
     def save_and_resume(self, run, form):
         """Store the answers; once nothing required is open, continue now, or after the application that is running."""
-        if run.id == self._active_id or not form.save():
+        if run.id == self.queue.active or not form.save():
             return
-        if not self._active_id:
+        if not self.queue.active:
             self._start_task(run)
             return
-        self._resumes.add(run.id)
-        if run.id not in self._queue:
-            self._queue.append(run.id)
-        active = self._run(self._active_id)
+        self.queue.add(run.id, resume=True)
+        active = self.run_by_id(self.queue.active)
         self.notify(f"Saved. {run.company or site_key(run.job_url)} resumes after {active.company or site_key(active.job_url)} finishes.", "success")
         self.render()
 
@@ -1235,7 +894,7 @@ class TasksView(QWidget):
         if not url:
             self.notify("Paste a job link first.", "warning")
             return
-        run = ApplicationRun(job_url=url, **{**self.store.get("automation_options", {}), "browser": "chromium"})
+        run = self.store.new_run(job_url=url)
         if self.add_task(run):
             self.paste.clear()
             self._start_task(run)
@@ -1258,7 +917,7 @@ class TasksView(QWidget):
 
     def add_task(self, run):
         try:
-            run.job_url = canonical_url(run.job_url, supported_only=False)
+            run.job_url = stable_application_url(canonical_url(run.job_url))
         except ValueError as exc:
             self.notify(str(exc), "danger")
             return False
@@ -1274,7 +933,7 @@ class TasksView(QWidget):
             if QMessageBox.question(self, "Possible duplicate", "An application with this company and role already exists. Add this different URL as a separate application?") != QMessageBox.Yes:
                 return False
         if run.profile_snapshot is None:
-            run.profile_name = self.store.get("active_profile", "Default")
+            run.profile_name = self.store.settings().active_profile
             run.profile_snapshot = self.store.profiles()[run.profile_name]
         self.store.save_run(run)
         self.tasks.append(run)
@@ -1290,521 +949,21 @@ class TasksView(QWidget):
             self.notify("Select an application first.", "warning")
 
     def prepare_opportunity(self, opportunity):
-        run = ApplicationRun(job_url=opportunity.url, listing_url=opportunity.url,
+        run = self.store.new_run(job_url=opportunity.url, listing_url=opportunity.url,
             company=opportunity.organisation, role=opportunity.title,
             profile_name=opportunity.profile_name, profile_snapshot=opportunity.profile_snapshot.model_copy(deep=True),
-            job_description=opportunity.description or opportunity.reason,
-            **{**self.store.get("automation_options", {}), "browser": "chromium"})
+            job_description=opportunity.description or opportunity.reason)
         if not self.add_task(run):
             return
-        if self._active_id:
-            self._queue.append(run.id)
+        if self.queue.active:
+            self.queue.add(run.id)
             self.notify("Application queued. It will prepare when the current application finishes.")
         else:
             self._start_task(run)
 
-    def check_row(self, item):
-        if item.column() == 0:
-            run_id = item.data(Qt.UserRole)
-            if item.checkState() == Qt.Checked:
-                self._checked_ids.add(run_id)
-            else:
-                self._checked_ids.discard(run_id)
-            self.refresh_bulk()
-
-    def check_visible(self, checked):
-        self._checked_ids = {self.table.item(row, 0).data(Qt.UserRole)
-                             for row in range(self.table.rowCount())} if checked else set()
-        self.render()
-
-    def eligible(self, run, action):
-        active = run.id == self._active_id or run.status == "running"
-        if self.service.is_teaching(run.id):
-            return False
-        if action == "delete":
-            return not active
-        if action == "cancel" and active:
-            return True
-        if run.submission_attempted or run.is_submitted or run.submitted_at or run.pipeline != "saved":
-            return False
-        if action == "cancel":
-            return run.status == "queued" or run.id in self._queue
-        if active or awaiting_verification(run):
-            return False
-        return action == "restart" or run.status == "failed"
-
-    def refresh_bulk(self):
-        checked = [r for r in self.tasks if r.id in self._checked_ids]
-        self.bulk_bar.setVisible(bool(checked))
-        self.selection_count.setText(f"{len(checked)} selected")
-        state = Qt.Unchecked if not checked else Qt.Checked if len(checked) == self.table.rowCount() else Qt.PartiallyChecked
-        self.select_all_visible.setCheckState(state)
-        for action, btn in self.bulk_buttons.items():
-            name = BULK_LABELS[action]
-            count = sum(self.eligible(r, action) for r in checked)
-            suffix = "…" if action in {"restart", "delete"} else ""
-            btn.setText(f"{name} ({count}){suffix}")
-            btn.setEnabled(count > 0)
-
-    def bulk_action(self, action):
-        if self._save_timer.isActive():
-            self.save_tracking(rerender=False)
-            self.render()
-        runs = [r for r in self.tasks if r.id in self._checked_ids and self.eligible(r, action)]
-        if not runs:
-            return
-        if action == "delete":
-            self.delete_runs(runs, checked_only=True)
-            return
-        if action == "restart":
-            if QMessageBox.question(self, "Restart from beginning?",
-                    f"Restart the selected tasks ({len(runs)}) from their job postings and clear local progress and send approvals? "
-                    "Your notes and answers are kept. The employer may restore its own draft.",
-                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
-                return
-        ids = {r.id for r in runs}
-        affected = 0
-        for run in self.tasks:
-            # A modal confirmation can process progress signals and change eligibility.
-            if run.id not in ids or run.id not in self._checked_ids or not self.eligible(run, action):
-                continue
-            if action == "cancel":
-                self.cancel_run(run)
-            else:
-                run.approved_review = {}
-                if action == "restart":
-                    run.status, run.stage = "queued", "start"
-                    run.fields, run.interventions, run.completed_sections = {}, [], []
-                    run.steps, run.step = [], -1
-                    run.profile_revision = run.resume_digest = run.documents_digest = run.engine_version = ""
-                    run.elapsed_seconds = run.intervention_count = run.ai_requests = 0
-                    self.store.record_event(run.id, "restart", run.stage, "Restarted from the job posting.")
-                self.store.save_run(run)
-                if run.id not in self._queue:
-                    self._queue.append(run.id)
-            self._checked_ids.discard(run.id)
-            affected += 1
-        self.render()
-        result = {"retry": "Queued for retry", "restart": "Queued to restart", "cancel": "Cancellation requested"}
-        self.notify(f"{result[action]}: {affected} selected.")
-        self._start_next()
-
-    def _queueable(self):
-        return [r for r in self.tasks if r.status in {"queued", "failed"} and self.eligible(r, "restart")]
-
-    def start_all_tasks(self):
-        if self._save_timer.isActive():
-            self.save_tracking()
-        self._queue = [r.id for r in self._queueable()]
-        self._start_next()
-
-    def _start_next(self):
-        if self._closing or self._active_id:
-            return
-        while self._queue and not self._active_id:
-            run_id = self._queue.pop(0)
-            run = self._run(run_id)
-            if run and run_id in self._resumes:
-                self._resumes.discard(run_id)
-                self._start_task(run)
-            elif run and run.status in {"queued", "failed"} and self.eligible(run, "restart"):
-                run.approved_review = {}
-                self._start_task(run)
-
-    def _start_task(self, run, inspect_only=False):
-        if inspect_only and self.service.show_browser(run.id):
-            return
-        if self._active_id:
-            self.notify("Another application is running. Pause it or wait before starting this one.", "warning")
-            return
-        if self._save_timer.isActive():
-            self.save_tracking()
-        if run.is_submitted or run.submitted_at or run.pipeline != "saved":
-            self.notify("This application is already in your pipeline and won't restart.", "warning")
-            return
-        try:
-            profile = run.profile_snapshot or ApplicantProfile.model_validate(self.store.get("verified_profile", {}))
-            credential = None
-            choice = next((i for i in run.interventions if i.field_key == '1password-item' and i.options), None)
-            if choice and run.account:
-                selected, ok = QInputDialog.getItem(self, 'Choose employer login', '1Password login for this employer:', choice.options, 0, False)
-                if not ok:
-                    return
-                run.account.item_id = selected.split(']', 1)[0].lstrip('[')
-                self.store.save_run(run)
-            if awaiting_verification(run):
-                run.verification_continued = True
-                self.store.save_run(run)
-            if self.service.start(run.model_copy(deep=True), profile, credential, inspect_only=inspect_only):
-                self._active_id = run.id
-                run.work_phase = "intake"
-                self._queue = [i for i in self._queue if i != run.id]
-                run.status = "running"
-                run.interventions = []
-                self.render()
-                self.notify("Rechecking the draft, then sending it if it still matches what you approved." if run.approved_review else
-                            "Preparing the application in Chromium. The employer may ask you to sign in again. Your application stays a draft until you approve submission.")
-        except Exception as exc:
-            run.status = "failed"
-            # RuntimeErrors carry 1Password or keychain setup steps and never contain secrets.
-            message = str(exc) if isinstance(exc, RuntimeError) else f"Check the profile, URL and operating-system keychain ({type(exc).__name__})."
-            run.interventions = [InterventionRequest(kind="browser", message=message)]
-            self.store.save_run(run)
-            self.render()
-
-    def on_progress(self, run):
-        for index, previous in enumerate(self.tasks):
-            if previous.id == run.id:
-                self.tasks[index] = run
-                # Seen submitted in Chromium: the stage box must show Applied, or saving a note would put it back to Saved.
-                if run.id == self._shown_id and run.pipeline != previous.pipeline:
-                    if self._save_timer.isActive():
-                        self._save_timer.stop()
-                        run.notes = self.notes.toPlainText()
-                        run.job_description = self.description.toPlainText()
-                        self.store.save_run(run)
-                    self.load_tracking(run)
-                break
-        self.render()
-
-    def resume_after_verification(self, run):
-        if self._closing:
-            return
-        current = self.store.get_run(run.id)
-        if not current or current.status != 'queued':
-            return
-        self.on_progress(run)
-        if run.id not in self._queue:
-            self._queue.append(run.id)
-        self._start_next()
-
-    def on_finished(self, run):
-        self.on_progress(run)
-        self._active_id = None
-        self.render()
-        stopped, self._stopped_id = run.id == self._stopped_id, None
-        if run.status in FINISHED and not self._closing:
-            message, tone = FINISHED[run.status]
-            name = run.company or "The application"
-            title = {"needs_input": "Intern-Bot needs your input", "ready_for_review": "Ready to approve"}.get(run.status)
-            text = message.format(run.company or site_key(run.job_url))
-            if run.is_submitted:
-                message, tone, title = "{} was submitted. The employer's confirmation was recognized.", "success", "Application submitted"
-                text = message.format(run.company or site_key(run.job_url))
-            elif receipt_unconfirmed(run):
-                message, tone, title = "{} was sent once, but no employer receipt was recognized. Check it in the browser; Intern-Bot won't send it again.", "warning", "Check the employer receipt"
-                text = message.format(run.company or site_key(run.job_url))
-            elif awaiting_verification(run):
-                name = run.company or site_key(run.job_url)
-                message, title = "Verify the employer email for {}, then choose Continue after verification.", "Verify your employer email"
-                text = f"{name}: open the verification link, then choose Continue after verification in Intern-Bot."
-            self.notify(message.format(name), tone)
-            if title and not stopped:
-                desktop_notification(title, text)  # Once per finish, so a job waiting on you reaches you away from the window.
-            QApplication.alert(self.window())
-        self._start_next()
-
-    def pause(self):
-        self._queue = []
-        self._resumes.clear()
-        if self._active_id:
-            self._stopped_id = self._active_id
-            self.service.pause(self._active_id)
-            self.notify("Pausing: stopping adapter writes and pending waits.")
-
-    def cancel(self):
-        run = self.selected()
-        if run:
-            self.cancel_run(run)
-            self.render()
-
-    def cancel_run(self, run):
-        self._queue = [i for i in self._queue if i != run.id]
-        if run.id == self._active_id:
-            self._stopped_id = run.id
-            self.service.pause(run.id, cancel=True)
-        else:
-            run.status = "cancelled"
-            run.approved_review = {}
-            self.store.save_run(run)
-            self.service.close_browser(run.id)
-
-    def details(self, focus=""):
-        run = self.selected()
-        if not run or self._active_id:
-            self.notify("Select an application and pause any active one before editing answers.", "warning")
-            return
-        if RunDetailsDialog(self.store, run, self, focus=focus or "").exec() == QDialog.Accepted:
-            self._start_task(run)
-
-    def review(self):
-        """The application exactly as filled; Approve & send is the only way it gets sent."""
-        run = self.selected()
-        if not run or run.status != "ready_for_review" or receipt_unconfirmed(run):
-            return
-        dialog = ReviewDialog(self.store, run, can_send=not self._active_id, parent=self)
-        result = dialog.exec()
-        if result == ReviewDialog.EDIT:
-            if self.service.show_browser(run.id):
-                self.notify("Edit the form in Chromium, then click Recheck to refresh the review.")
-            else:
-                self._start_task(run, inspect_only=True)  # The browser closed (or the app restarted): reopen the draft.
-        elif result == QDialog.Accepted:
-            self.approve_and_send(run, dialog.ai_ids)
-
-    def approve_and_send(self, run, ai_ids=()):
-        if self._active_id:
-            self.notify("Another application is running. Send this one when it finishes.", "warning")
-            return
-        if self._save_timer.isActive():
-            self.save_tracking()
-        current = self.store.get_run(run.id)
-        if (not current or current.status != "ready_for_review" or current.submission_attempted
-                or current.is_submitted or current.submitted_at or current.pipeline != "saved"):
-            self.notify("This application is no longer ready to send. Check its current status.", "warning")
-            return
-        approved = review_values(run)
-        if current.job_url != run.job_url or review_values(current) != approved:
-            self.notify("The draft changed. Open the current review before sending.", "warning")
-            return
-        for answer in self.store.answers():
-            if answer.id in ai_ids and answer.origin == "ai":
-                answer.origin = "you"  # You saw it in the review and approved it.
-                self.store.save_answer(answer)
-        current.approved_review = approved
-        self.store.record_event(current.id, "approved", current.stage, f"You approved {len(approved) - 1} reviewed fields for sending.")
-        self.store.save_run(current)
-        self.on_progress(current)
-        self._start_task(current)
-
-    def replace_link(self):
-        run = self.selected()
-        if not run or run.id == self._active_id or receipt_unconfirmed(run) or run.is_submitted:
-            return
-        options = next((i.options for i in run.interventions if i.kind == "link" and i.options), []) or [run.job_url]
-        url, ok = QInputDialog.getItem(self, "Replace link", "Job posting or application link:", options, 0, True)
-        if not ok or not url.strip():
-            return
-        try:
-            url = canonical_url(url.strip(), supported_only=False)
-        except ValueError as exc:
-            self.notify(str(exc), "danger")
-            return
-        other = next((r for r in self.tasks if r.id != run.id and job_identity(url) in {job_identity(r.job_url), r.listing_url and job_identity(r.listing_url)}), None)
-        if other:
-            self.render(select_id=other.id)
-            self.notify("That job is already in your list, so the existing application is open.", "warning")
-            return
-        run.listing_url = run.listing_url or (run.job_url if job_identity(url) != job_identity(run.job_url) else "")
-        run.account = None
-        run.authentication_attempted = run.registration_attempted = run.login_attempted = run.verification_continued = False
-        run.job_url, run.fields, run.completed_sections, run.steps, run.step, run.stage = url, {}, [], [], -1, "start"
-        run.status, run.interventions, run.approved_review = "queued", [], {}
-        self.store.record_event(run.id, "link_replaced", run.stage, f"Now applying through {site_key(url)}.")
-        self.store.save_run(run)
-        self._start_task(run)
-
-    def compare_profiles(self):
-        from gui.views.assistant_dialog import AssistantDialog
-        if self._save_timer.isActive():
-            self.save_tracking()
-        run = self.selected()
-        if not run or self._active_id:
-            self.notify("Select an inactive application. Paste its job description first for a useful comparison.", "warning")
-            return
-        AssistantDialog(self.store, run, mode="compare", parent=self).exec()
-
-    def adopt_profile(self, name, before, after):
-        """A saved profile reaches the unsent applications still on its previous copy (a transcript added later, say). One whose
-        profile you edited on its own, or one sent or running, keeps its snapshot. A reviewed one is rechecked before it can be sent."""
-        adopted = 0
-        for run in self.tasks:
-            if (run.profile_name != name or not run.profile_snapshot or run.profile_snapshot.revision != before.revision
-                    or run.id == self._active_id or run.status == "running"
-                    or run.submission_attempted or run.is_submitted or run.submitted_at or run.pipeline != "saved"):
-                continue
-            run.profile_snapshot, run.approved_review = after.model_copy(deep=True), {}
-            if run.status == "ready_for_review":
-                run.status = "needs_input"
-            self.store.save_run(run)
-            adopted += 1
-        if adopted:
-            self.render()
-        return adopted
-
-    def edit_profile(self):
-        run = self.selected()
-        if not run or self._active_id or run.is_submitted or run.submission_attempted or run.pipeline != "saved":
-            self.notify("Select an inactive application to edit its profile.", "warning")
-            return
-        profile = run.profile_snapshot or ApplicantProfile.model_validate(self.store.get("verified_profile", {}))
-        dialog = ProfileDialog(profile, self)
-        if dialog.exec() == QDialog.Accepted:
-            run.profile_snapshot = dialog.profile()
-            run.status = "needs_input"
-            self.store.save_run(run)
-            self.render()
-            self.notify("Profile snapshot saved. Intern-Bot rechecks the first section when you resume.", "success")
-
-    def mark_submitted(self):
-        run = self.selected()
-        if not run or run.id == self._active_id:
-            return
-        if QMessageBox.question(self, "Record manual submission", "Have you submitted this application yourself and seen confirmation from the employer?") != QMessageBox.Yes:
-            return
-        if self._save_timer.isActive():
-            self.save_tracking(rerender=False)
-        run = self._run(run.id)
-        if not run or run.id == self._active_id or run.is_submitted:
-            return
-        run.submitted_by_user = True
-        run.submitted_at = run.submitted_at or now()
-        run.pipeline = "applied"
-        self._queue = [i for i in self._queue if i != run.id]
-        self.store.record_event(run.id, "submitted_by_user", run.stage, "User confirmed employer submission receipt.")
-        self.store.save_run(run)
-        try:
-            heading = self.service.capture_receipt(run.id)
-        except Exception:
-            heading = ""  # The tab closed or moved on; the recipe learns its confirmation page next time.
-        if heading:
-            self.store.record_event(run.id, "recipe_receipt", run.stage, f"This site's recipe now recognizes its confirmation page (“{heading}”).")
-        self._shown_id = None  # reload the tracking fields with the new stage
-        self.render(select_id=run.id)
-        self.notify("Recorded as submitted. Track its stage and notes here.", "success")
-
-    # Site recipes
-
-    def _profile(self, run):
-        return run.profile_snapshot or ApplicantProfile.model_validate(self.store.get("verified_profile", {}))
-
-    def teach(self):
-        run = self.selected()
-        if not run or self._active_id:
-            self.notify("Pause the running application before teaching a site.", "warning")
-            return
-        if not self.service.teach_start(run.id):
-            self.notify("Resume the application first so it's open in Chromium, then teach it.", "warning")
-            return
-        self.render()
-        self.notify("Teaching: fill in the application in Chromium and click through it as usual (submitting is up to you). Then click Finish teaching.")
-
-    def finish_teach(self):
-        run = self.selected()
-        if not run:
-            return
-        result = self.service.teach_finish(run.id)
-        self.render()
-        if not result or not result[0]:
-            self.notify("Nothing was learned: the Chromium tab closed or no button was clicked while teaching.", "warning")
-            return
-        captures, final = result
-        recipe, proposals = build_from_capture(site_key(final["url"]), captures, final, self._profile(run), run, self.store.answers())
-        previous = recipe_for(self.store, final["url"], approved=False)
-        recipe = previous.merged(recipe) if previous else recipe
-        if RecipeReviewDialog(self.store, recipe, proposals, self).exec() == QDialog.Accepted:
-            self.notify(f"Recipe saved. New applications on {recipe.host} fill from it. If you submitted this one, press I submitted it.", "success")
-        self.render()
-
-    def ai_teach(self):
-        run = self.selected()
-        if not run or self._active_id:
-            self.notify("Pause the running application before letting AI teach itself.", "warning")
-            return
-        try:
-            cfg = ai_config(self.store)
-        except Exception:
-            cfg = None
-        if not cfg:
-            self.notify("Set up an AI provider in Settings first.", "warning")
-            return
-        host = site_key(run.job_url)
-        consented = self.store.get("self_teach_consent", [])
-        if host not in consented:
-            if QMessageBox.question(self, f"Let AI teach itself — {host}", consent_text(cfg)) != QMessageBox.Yes:
-                return
-            self.store.put("self_teach_consent", consented + [host])
-        if self._save_timer.isActive():
-            self.save_tracking()
-        if not self.service.self_teach(run.model_copy(deep=True), self._profile(run), cfg):
-            self.notify("Resume the application first so it's open in Chromium, then let AI teach itself.", "warning")
-            return
-        self._active_id = run.id
-        run.status, run.interventions = "running", []
-        self.render()
-        self.notify("The AI is filling the application in Chromium. It stops at the review page and never submits.")
-
-    def review_recipe(self):
-        run = self.selected()
-        draft = run and recipe_for(self.store, run.job_url, approved=False)
-        if draft and not draft.approved and RecipeReviewDialog(self.store, draft, (), self).exec() == QDialog.Accepted:
-            self.notify(f"Recipe saved. New applications on {draft.host} fill from it.", "success")
-        self.render()
-
-    def delete_selected(self):
-        run = self.selected()
-        if not run or run.id == self._active_id:
-            self.notify("Select an inactive application to delete.", "warning")
-            return
-        self.delete_runs([run])
-
-    def delete_runs(self, runs, checked_only=False):
-        names = "\n".join(f"• {r.company or site_key(r.job_url)} — {r.role} ({r.job_url})" for r in runs)
-        prompt = QMessageBox(QMessageBox.Question, "Delete selected tasks?",
-                             f"Delete the selected local records ({len(runs)}) and their history? Saved answers are kept.",
-                             QMessageBox.Yes | QMessageBox.No, self)
-        prompt.setTextFormat(Qt.PlainText)
-        prompt.setDefaultButton(QMessageBox.No)
-        if len(runs) > 6:
-            prompt.setDetailedText(names)
-        else:
-            prompt.setInformativeText(names)
-        if prompt.exec() != QMessageBox.Yes:
-            return
-        if self._save_timer.isActive():
-            self.save_tracking(rerender=False)
-        ids = {r.id for r in runs}
-        if checked_only:
-            ids.intersection_update(self._checked_ids)
-        ids = {r.id for r in self.tasks if r.id in ids and self.eligible(r, "delete")}
-        self.store.delete_runs(ids)
-        for run_id in ids:
-            self.service.close_browser(run_id)
-        self._queue = [i for i in self._queue if i not in ids]
-        self.tasks = [r for r in self.tasks if r.id not in ids]
-        self.render()
-        self.notify(f"Local tasks deleted: {len(ids)}.", "success")
-
-    def open_posting(self):
-        run = self.selected()
-        if run:
-            QDesktopServices.openUrl(QUrl(run.listing_url or run.job_url))
-
-    def import_file(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Import applications", "", "CSV (*.csv)")
-        if path:
-            try:
-                added, skipped = import_csv(self.store, path)
-            except (ValueError, OSError) as exc:
-                self.notify(str(exc), "danger")
-                return
-            existing = {run.id for run in self.tasks}
-            self.tasks.extend(run for run in self.store.runs() if run.id not in existing)
-            self.render()
-            self.notify(f"Imported {added} and skipped {skipped} duplicate URLs. Imports never start an application.", "success")
-
-    def export_file(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Export applications", "applications.csv", "CSV (*.csv)")
-        if path:
-            try:
-                export_csv(self.store.runs(), path)
-                self.notify("Applications exported.", "success")
-            except OSError:
-                self.notify("Couldn't write the CSV. Check file access.", "danger")
-
     def shutdown(self):
         self._closing = True
-        self._queue = []
+        self.queue.clear()
         if self._save_timer.isActive():
             self.save_tracking(rerender=False)
         self.service.shutdown()

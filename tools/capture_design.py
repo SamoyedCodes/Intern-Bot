@@ -72,9 +72,9 @@ def demo(store):
                        work_phase="fill", steps=STEPS, step=2, fields=fields(upto=3)),
         ApplicationRun(job_url="https://jobs.lever.co/tidewater/77aa", company="Tidewater Robotics", role="Hardware Intern"),
         ApplicationRun(job_url="https://jobs.lever.co/saffron/12bb", company="Saffron Foods", role="Supply Chain Intern", status="ready_for_review",
-                       submission_attempted=True, submission_confirmed=True, submitted_at="2026-11-30T09:00:00+00:00", fields=fields(upto=5)),
+                       submission_attempted=True, submitted_via="bot", submitted_at="2026-11-30T09:00:00+00:00", fields=fields(upto=5)),
         ApplicationRun(job_url="https://boards.greenhouse.io/kestrel/jobs/993", company="Kestrel Capital", role="Quant Research Intern", status="ready_for_review",
-                       submitted_by_user=True, submitted_at="2026-11-28T09:00:00+00:00", fields=fields(upto=5)),
+                       submitted_via="you", submitted_at="2026-11-28T09:00:00+00:00", fields=fields(upto=5)),
     ]
     for run in runs:
         store.save_run(run)
@@ -95,7 +95,7 @@ def main():
     runs = demo(store)
     window = MainWindow(store)
     view = window.tasks_view
-    view._active_id = runs[4].id
+    view.queue.active = runs[4].id
     view.render()
     screen = next((s for s in app.screens() if s != app.primaryScreen()), app.primaryScreen())
     window.setAttribute(Qt.WA_ShowWithoutActivating)

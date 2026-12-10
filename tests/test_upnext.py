@@ -3,7 +3,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
 from core.automation.models import ApplicationRun, ApprovedAnswer, FieldAssessment, InterventionRequest
-from gui.views.upnext_view import MAX_BARS, check_first, current_page, field_bins, mark_of, pages
+from gui.status import detail_stage, mark_of, status_meta
+from gui.views.drawn_form import MAX_BARS, check_first, current_page, field_bins, pages
 
 URL = 'https://jobs.lever.co/example/'
 
@@ -45,6 +46,9 @@ def test_pages_follow_the_sites_steps_and_put_open_questions_where_the_run_stopp
     store.save_answer(ApprovedAnswer(id='ai1', question='Why us?', value='Because', origin='ai'))
     assert [note for _, note in check_first(store, run)] == ['AI answer · unconfirmed', 'Declaration', 'Optional · left blank']
     assert mark_of(run) == ('question', 'needs') and mark_of(run, run.id) == ('running', 'info')
+    run.submitted_via, run.status = 'earlier', 'ready_for_review'
+    assert mark_of(run) == ('applied', 'success') and status_meta(run) == ('Already applied', 'success', 'Applied')
+    assert detail_stage(run) == 'Already applied earlier'  # not "Application prepared": nothing is left to send
 
 
 def test_the_hero_asks_the_first_question_and_saving_resumes_it(window, monkeypatch):
@@ -73,19 +77,19 @@ def test_answers_saved_while_another_application_runs_resume_after_it(window, mo
     for run in (busy, lumen):
         window.store.save_run(run)
     view.tasks = [busy, lumen]
-    view._active_id = busy.id
+    view.queue.active = busy.id
     view.render()
     view.open_run(lumen.id)
     page = view.page
     assert view.pages.currentIndex() == 1 and page.form and page.primary.text() == 'Save and resume'
     page.form.cards[0].text.setPlainText('Now')
     page.primary.click()
-    assert not started and view._queue == [lumen.id] and lumen.id in view._resumes
+    assert not started and view.queue.waiting == [lumen.id] and lumen.id in view.queue.resumes
     assert 'resumes after Northwind finishes' in view.notice.text()
     assert page.primary is None  # the side panel now says when it resumes instead of asking again
-    view._active_id = None
+    view.queue.active = None
     view._start_next()
-    assert started == [lumen.id] and not view._resumes
+    assert started == [lumen.id] and not view.queue.resumes
 
 
 def test_open_page_steps_back_with_escape_and_ready_runs_offer_review(window, monkeypatch):
@@ -113,3 +117,9 @@ def test_paste_field_prepares_links_and_searches_everything_else(window, monkeyp
     QTest.keyClick(view.paste, Qt.Key_Return)
     assert view.pages.currentIndex() == 2 and view.search.text() == 'Acme intern' and not view.paste.text()
     assert window.store.get('application_view') == 'List'
+
+
+def test_the_applications_view_gives_up_next_everything_it_uses(window):
+    from gui.views.upnext_view import Applications
+    names = {*Applications.__annotations__, *(n for n, v in vars(Applications).items() if callable(v) and not n.startswith('_'))}
+    assert {n for n in names if not hasattr(window.tasks_view, n)} == set()
