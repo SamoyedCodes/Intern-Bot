@@ -1,5 +1,6 @@
 import json
 from types import SimpleNamespace
+from urllib.error import HTTPError
 
 import anthropic
 import pytest
@@ -175,6 +176,20 @@ def test_a_refused_or_truncated_claude_reply_is_rejected(monkeypatch):
     monkeypatch.setattr(Claude, 'reply', SimpleNamespace(stop_reason='refusal', content=[]))
     with pytest.raises(ValueError, match='Claude could not return a complete response'):
         generate_text(cfg('anthropic', 'claude-opus-5-5', 'sk-ant'), 'draft', 'facts')
+
+
+def test_a_refused_key_is_named(monkeypatch, network):
+    def refuse(**request):
+        raise type('AuthenticationError', (Exception,), {'status_code': 401})('invalid x-api-key')
+    monkeypatch.setattr(anthropic, 'Anthropic', lambda **options: SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=refuse))))
+    with pytest.raises(ValueError, match='Claude refused the API key'):
+        generate_text(cfg('anthropic', 'claude-opus-5-5', 'sk-ant'), 'draft', 'facts')
+
+    def forbidden(request, timeout):
+        raise HTTPError(request.full_url, 401, 'Unauthorized', {}, None)
+    monkeypatch.setattr(assistant, 'build_opener', lambda *handlers: SimpleNamespace(open=forbidden))
+    with pytest.raises(ValueError, match='OpenAI refused the API key'):
+        generate_text(cfg('openai', 'gpt-6-luna', 'sk-bad'), 'draft', 'facts')
 
 
 PERSON = ApplicantProfile(first_name='Jonathan', last_name='Tanaka', email='jon@private.test', phone='+65 9123 4567',

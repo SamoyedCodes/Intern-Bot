@@ -330,5 +330,7 @@ def generate_text(cfg, mode, context, max_tokens=4096):
     except Exception as exc:
         if mode == "ping" and isinstance(exc, Incomplete):
             raise
-        # Provider errors may contain input content or key-bearing request details.
+        # Provider errors may contain input content or key-bearing request details, so only the status code is read.
+        if (getattr(exc, "status_code", None) or getattr(exc, "code", None)) in (401, 403):
+            raise ValueError(f"{spec['name']} refused the API key. Save a valid key in Settings; nothing was approved.") from None
         raise ValueError(f"{spec['name']} could not return a complete response. Check the model, key and connectivity; nothing was approved.") from None
