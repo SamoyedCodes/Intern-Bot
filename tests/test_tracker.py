@@ -37,7 +37,7 @@ def test_export_neutralizes_spreadsheet_formulas(tmp_path, notes):
 def test_activity_counts_confirmed_submissions_as_applied():
     runs = [ApplicationRun(job_url='https://jobs.example.test/1', pipeline='applied', submitted_at='2026-10-08T10:00:00'),
             ApplicationRun(job_url='https://jobs.example.test/2', pipeline='interviewing', submitted_at='2026-10-08'),
-            ApplicationRun(job_url='https://jobs.example.test/3', submission_confirmed=True)]
+            ApplicationRun(job_url='https://jobs.example.test/3', submitted_via='bot')]
     pipeline, daily, submitted, interviews = activity(runs)
     assert (pipeline['applied'], pipeline['interviewing'], pipeline['saved']) == (2, 1, 0)
     assert daily == {'2026-10-08': 2}

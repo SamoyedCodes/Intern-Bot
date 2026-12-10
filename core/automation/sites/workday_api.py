@@ -1,14 +1,17 @@
 """Workday questionnaires through the candidate API, then verified browser completion."""
 import asyncio
+from dataclasses import dataclass
 import html
 import re
-import time
 from urllib.parse import quote, urlsplit
 
 from core.automation.answers import resolve
-from core.automation.engine import ENGINE_VERSION as BROWSER_ENGINE, SIGN_IN_HANDOFF, ApplicationEngine
+from core.automation.engine import ENGINE_VERSION as BROWSER_ENGINE, ApplicationEngine
+from core.automation.sign_in import SIGN_IN_HANDOFF
+from core.automation.sites import WORKDAY
+from core.automation.sites.workday import SECURITY_CHECK, security_check
 from core.automation.fields import FormField
-from core.automation.models import FieldAssessment, InterventionRequest, normalized, application_scope
+from core.automation.models import STOP, FieldAssessment, normalized
 
 ENGINE_VERSION = 'workday-request-v1'
 NO_DRAFT = 'No Workday draft was found for this job. In Chromium, choose Apply, then Apply Manually, and resume once the first page shows.'
@@ -46,6 +49,27 @@ def plain(text):
     return re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', blocks))).strip()
 
 
+class WorkdaySecurityCheck(Exception):
+    pass
+
+
+@dataclass
+class Draft:
+    """The Workday application one request pass answers: the tenant and site its page names, and the draft Workday made."""
+    run_id: str
+    job_url: str
+    tenant: str = ''
+    site: str = ''
+    application: str = ''  # The draft's id, once a signed-in Apply Manually has made it.
+
+    @property
+    def job(self):
+        return [p for p in urlsplit(apply_url(self.job_url)).path.split('/') if p][-3]
+
+    def calypso(self, service, path, site=False):
+        return f'/wday/calypso/cxs/{service}/{self.tenant}' + (f'/{self.site}' if site else '') + '/' + path
+
+
 class RequestEngine(ApplicationEngine):
     DRAFT_POLLS = 40
 
@@ -57,91 +81,88 @@ class RequestEngine(ApplicationEngine):
         return run
 
     async def answer_questions(self, run, profile, bridge, credential=None):
-        self.bridge, self.page, self.run_id, self.job_url = bridge, bridge.page, run.id, run.job_url
-        self._pause = self._cancel = False
+        """Answer the posting's questionnaires through Workday's API. True when the browser pages can carry on from here."""
         if run.is_submitted:
             return False
-        completed = False
-        started = time.monotonic()
-        run.interventions = []
-        run.status = 'running'
-        run.work_phase = 'intake'
-        try:
-            # Evidence belongs to this read-back, not a previous attempt or answer-bank revision.
-            run.fields, run.completed_sections = {}, []
-            run.engine_version, run.profile_snapshot, run.profile_revision = ENGINE_VERSION, profile.model_copy(deep=True), profile.revision
-            self.checkpoint(run)
-            self.job = [p for p in urlsplit(apply_url(run.job_url)).path.split('/') if p][-3]
-            await self.open()
-            self.tenant, self.site = await self.page.evaluate('() => [workday.tenant, workday.siteId]')
-            if not await self.sign_in(run, credential) or self.stopped:
-                return False
-            # The page itself creates the draft once a signed-in candidate opens Apply Manually.
-            await self.open()
-            draft = None
-            for _ in range(self.DRAFT_POLLS):
-                drafts = await self.call('GET', self.calypso('candidatehome', f'applications?type=active&jobPostingAnchorId=Job_Posting_Anchor_ID={quote(self.job)}&draftsOnly=true', site=True))
-                draft = next((d for d in (drafts or {}).get('data', []) if d.get('applicationId')), None)
-                if draft or self.stopped:
-                    break
-                await asyncio.sleep(.25)
-            if not draft:
-                if not self.stopped:
-                    self.intervene(run, NO_DRAFT)
-                return False
-            self.application = draft['applicationId']
-            pages = (await self.call('GET', self.calypso('jobapplication', f'jobpostings/{quote(self.job)}/applyflowpages?applyDetail=applyManually')) or {}).get('data', [])
-            run.steps = [p.get('descriptor', '') for p in pages]
-            info = await self.call('GET', self.calypso('jobdetails', f'job/{quote(self.job)}/info')) or {}
-            found = [(info[key], kind, page) for key, kind, page in QUESTIONNAIRES if info.get(key)]
-            for questionnaire, kind, page in found:
-                run.step = next((i for i, p in enumerate(pages) if p.get('id') == page), run.step)
-                run.work_phase = 'fill'
-                run.stage = f'Workday API: {kind} questions'
-                self.checkpoint(run)
-                if not await self.questionnaire(run, profile, questionnaire, kind) or self.stopped:
-                    return False
-                if run.stage not in run.completed_sections:
-                    run.completed_sections.append(run.stage)
-            # Show the saved answers rather than the page as it was before the API calls.
-            await self.open()
-            completed = True
-        except asyncio.CancelledError:
-            run.status = 'cancelled' if self._cancel else 'needs_input'
+        async with self.running(run, bridge, credential):
+            self.draft = Draft(run.id, run.job_url)
+            self.account.probe = self.probe_sign_in
+            try:
+                return await self.questionnaires(run, profile) and not self.stopped
+            except WorkdaySecurityCheck:
+                self.wait_for_check(run, WORKDAY)
+            except asyncio.CancelledError:
+                if not self.stopped:  # Raised by check_running once you pause or cancel.
+                    raise
+            except Exception as exc:
+                self.intervene(run, f'Workday did not answer as request mode expects. Inspect the draft in Chromium and resume ({type(exc).__name__}).')
+        return False
+
+    async def questionnaires(self, run, profile):
+        """Sign in, find the draft and answer each questionnaire. False when the pass stopped or needs you."""
+        d = self.draft
+        # Evidence belongs to this read-back, not a previous attempt or answer-bank revision.
+        run.fields, run.completed_sections = {}, []
+        run.engine_version, run.profile_snapshot, run.profile_revision = ENGINE_VERSION, profile.model_copy(deep=True), profile.revision
+        self.checkpoint(run)
+        await self.open(reuse_current=True)
+        d.tenant, d.site = await self.page.evaluate('() => [workday.tenant, workday.siteId]')
+        if not await self.sign_in(run) or self.stopped:
+            return False
+        # The page itself creates the draft once a signed-in candidate opens Apply Manually.
+        await self.open()
+        draft = None
+        for _ in range(self.DRAFT_POLLS):
+            drafts = await self.call('GET', d.calypso('candidatehome', f'applications?type=active&jobPostingAnchorId=Job_Posting_Anchor_ID={quote(d.job)}&draftsOnly=true', site=True))
+            draft = next((a for a in (drafts or {}).get('data', []) if a.get('applicationId')), None)
+            if draft or self.stopped:
+                break
+            await asyncio.sleep(.25)
+        if not draft:
             if not self.stopped:
-                raise
-        except Exception as exc:
-            self.intervene(run, f'Workday did not answer as request mode expects. Inspect the draft in Chromium and resume ({type(exc).__name__}).')
-        finally:
-            self.account_credential = None
-            if self._cancel:
-                run.status = 'cancelled'
-            elif self._pause:
-                run.status = 'needs_input'
-                run.interventions = [InterventionRequest(kind='browser', message='Paused by you. Resume when ready.')]
-            run.elapsed_seconds += time.monotonic() - started
-            self.store.record_event(run.id, run.status, run.stage)
+                self.intervene(run, NO_DRAFT)
+            return False
+        d.application = draft['applicationId']
+        pages = (await self.call('GET', d.calypso('jobapplication', f'jobpostings/{quote(d.job)}/applyflowpages?applyDetail=applyManually')) or {}).get('data', [])
+        run.steps = [p.get('descriptor', '') for p in pages]
+        info = await self.call('GET', d.calypso('jobdetails', f'job/{quote(d.job)}/info')) or {}
+        found = [(info[key], kind, page) for key, kind, page in QUESTIONNAIRES if info.get(key)]
+        for questionnaire, kind, page in found:
+            run.step = next((i for i, p in enumerate(pages) if p.get('id') == page), run.step)
+            run.work_phase = 'fill'
+            run.stage = f'Workday API: {kind} questions'
             self.checkpoint(run)
-        return completed and not self.stopped
+            if not await self.questionnaire(run, profile, questionnaire, kind) or self.stopped:
+                return False
+            if run.stage not in run.completed_sections:
+                run.completed_sections.append(run.stage)
+        # Show the saved answers rather than the page as it was before the API calls.
+        await self.open()
+        return True
 
     resume = start
 
     @property
-    def stopped(self):
-        return self._pause or self._cancel
+    def page(self):
+        return self.bridge.page
 
     def check_running(self):
         if self.stopped:
             raise asyncio.CancelledError
 
-    async def open(self):
+    async def open(self, reuse_current=False):
+        """Open the posting's Apply Manually route (unless the tab is on it already), and never away from Workday's security check."""
         self.check_running()
-        await self.page.goto(apply_url(self.job_url), wait_until='domcontentloaded')
+        if await security_check(self.page):
+            raise WorkdaySecurityCheck
+        url = apply_url(self.draft.job_url)
+        if not reuse_current or self.page.url != url:
+            await self.page.goto(url, wait_until='domcontentloaded')
         self.check_running()
-        await self.page.wait_for_function('() => window.workday?.token && window.workday?.tenant', timeout=30000)
-
-    def calypso(self, service, path, site=False):
-        return f'/wday/calypso/cxs/{service}/{self.tenant}' + (f'/{self.site}' if site else '') + '/' + path
+        state = await self.page.wait_for_function(
+            f"() => ({SECURITY_CHECK})() ? 'check' : window.workday?.token && window.workday?.tenant && 'ready'", timeout=30000)
+        if await state.json_value() == 'check':
+            raise WorkdaySecurityCheck
 
     async def call(self, method, path, body=None, session=None):
         """One API call; returns its JSON, or raises so nothing is written on a misunderstood response."""
@@ -149,7 +170,7 @@ class RequestEngine(ApplicationEngine):
         response = await self.page.evaluate(FETCH, {'method': method, 'path': path, 'body': body, 'session': session})
         self.check_running()
         if response['status'] >= 400:
-            self.store.record_event(self.run_id, 'http_error', '', f"{response['status']} {method} {urlsplit(path).path}")
+            self.store.record_event(self.draft.run_id, 'http_error', '', f"{response['status']} {method} {urlsplit(path).path}")
             raise RuntimeError(f"HTTP {response['status']}")
         if response['json'] is None:
             raise ValueError('Workday returned no JSON response.')
@@ -157,37 +178,35 @@ class RequestEngine(ApplicationEngine):
 
     async def signed_in(self):
         try:
-            return bool(await self.call('GET', self.calypso('candidatehome', 'userprofile', site=True)))
+            return bool(await self.call('GET', self.draft.calypso('candidatehome', 'userprofile', site=True)))
         except Exception:
             return False  # A page still loading after the sign-in click.
 
-    async def account_signed_in(self):
+    async def probe_sign_in(self):
+        """The pass's Account.probe: a sign-in may have moved to another tab, so follow it first."""
         self.bridge.sync_page()
-        self.page = self.bridge.page
         return await self.signed_in()
 
-    async def sign_in(self, run, credential):
+    async def sign_in(self, run):
         if await self.signed_in():
             run.authentication_attempted = False
             return True
-        self.account_credential = credential
         for _ in range(12):
             if self.stopped:
                 return False
-            found = await self.bridge.discover()
-            accounts = found.get('accounts', [])
+            accounts = (await self.bridge.discover()).accounts
             if len(accounts) != 1:
                 self.intervene(run, SIGN_IN_HANDOFF, 'verification')
                 return False
             match = accounts[0]
-            allowed = self.bridge.journey.permits(match['url']) if self.bridge.journey else application_scope(match['url']) == application_scope(run.job_url)
+            allowed = self.bridge.journey.permits(match.url)
             if not allowed:
                 self.intervene(run, 'The sign-in frame left the selected employer. No credentials were sent.', 'verification')
                 return False
             result = await self.bridge.command('prepare', {'adapter': 'account', 'profile': {}, 'files': {}}, binding=match)
-            if not await self.account_step(run, run.profile_snapshot, [FormField(**f) for f in result['fields']], self.bridge, self.account_credential):
+            if await self.account_step(run, run.profile_snapshot, result.fields, self.bridge) is STOP:
                 return False
-            if await self.account_signed_in():
+            if await self.probe_sign_in():
                 run.authentication_attempted = False
                 self.checkpoint(run)
                 return True
@@ -199,14 +218,14 @@ class RequestEngine(ApplicationEngine):
         run.fields = {k: v for k, v in run.fields.items() if v.section != run.stage}
         run.completed_sections = [s for s in run.completed_sections if s != run.stage]
         self.checkpoint(run)
-        questions = {q['id']: q for q in (await self.call('GET', self.calypso('common', f'questionnaire/{questionnaire_id}')))['questions']}
+        questions = {q['id']: q for q in (await self.call('GET', self.draft.calypso('common', f'questionnaire/{questionnaire_id}')))['questions']}
         branching = {q['id'] for q in questions.values() if any(a.get('branchingQuestion') for a in q.get('possibleAnswers') or [])}
         branches = lambda values: {k: v[0] for k, v in values.items() if k in branching}
         answers, chosen, saved = self.store.answers(), {}, await self.saved(kind)
         # Which questions show depends on the answers to branching ones; settle that before asking anything.
         for _ in range(len(branching) + 1):
             asked = branches(chosen)
-            definition = (await self.call('POST', self.calypso('common', f'questionnaire/{questionnaire_id}/definition?type={kind}'), asked))['definitions'][f'{kind}Questionnaire']
+            definition = (await self.call('POST', self.draft.calypso('common', f'questionnaire/{questionnaire_id}/definition?type={kind}'), asked))['definitions'][f'{kind}Questionnaire']
             required = set(definition.get('required', []))
             shown = [self.field(questions[k], k in required) for k, p in sorted(definition['properties'].items(), key=lambda item: item[1].get('order', ''))
                      if k in questions and not p.get('hidden')]
@@ -245,7 +264,7 @@ class RequestEngine(ApplicationEngine):
             kept = [{'questionItem': {'id': f.selector}, **saved[f.selector]} for f in shown
                     if f.kind == 'file' and f.selector not in omitted and isinstance(saved.get(f.selector), dict)]
             body = {'questionnaireAnswers': [{'questionItem': {'id': k}, **self.payload(questions[k], v)} for k, v in chosen.items()] + kept}
-            response = await self.call('POST', self.calypso('jobapplication', f'jobapplication/{self.application}/questionnaireresponse?type={kind}'), body, session='')
+            response = await self.call('POST', self.draft.calypso('jobapplication', f'jobapplication/{self.draft.application}/questionnaireresponse?type={kind}'), body, session='')
             if isinstance(response, list) and response:
                 # Workday returns its validation errors as a list.
                 for error in response:
@@ -304,7 +323,7 @@ class RequestEngine(ApplicationEngine):
     async def saved(self, kind):
         """What Workday holds now, per question: chosen answer ids (sorted), the text, number or date, or the uploaded attachments."""
         saved = {}
-        response = await self.call('GET', self.calypso('jobapplication', f'jobapplication/{self.application}/questionnaireanswers?type={kind}'), session='')
+        response = await self.call('GET', self.draft.calypso('jobapplication', f'jobapplication/{self.draft.application}/questionnaireanswers?type={kind}'), session='')
         if not isinstance(response, list):
             raise ValueError('Workday returned an unrecognized saved-answer response.')
         for answer in response:

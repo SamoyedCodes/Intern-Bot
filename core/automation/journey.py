@@ -13,8 +13,10 @@ SAP_HANDOFF_FIELDS = {'correlation_Id', 'company', 'lang', 'clientId', 'socialAp
 
 
 class ApplicationJourney:
-    def __init__(self, run, page):
+    def __init__(self, run, page, opener=None):
         self.run, self.page = run, page
+        # The service's open_job, (run, page) -> (problem, links), which reopens the job from its listing; None where nothing can.
+        self.opener = opener
         self.scopes = {application_scope(run.job_url)}
         if run.listing_url:
             self.scopes.add(application_scope(run.listing_url))
@@ -25,6 +27,11 @@ class ApplicationJourney:
         self.intent_token = secrets.token_urlsafe(24)
         self.data_entered = False
         self.blocked_reason = ''
+
+    async def reopen_job(self):
+        """Open the job again from its listing, through the opener; it raises LinkStop when the job can't be opened."""
+        self.run.job_url = self.run.listing_url or self.run.job_url
+        return await self.opener(self)
 
     def permits(self, url):
         try:

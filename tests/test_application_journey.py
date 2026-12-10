@@ -8,7 +8,8 @@ from core.automation.extension_bridge import ExtensionBridge
 from core.automation.journey import ApplicationJourney
 from core.automation.models import ApplicationRun, InterventionRequest
 from core.automation.review import review_values
-from core.automation.service import AutomationService
+from core.automation.service import AutomationService, Current, Session
+from core.automation.sites.links import LinkStop
 from tests.support import profile_for
 from tests.test_accounts import SAP, signup
 
@@ -27,7 +28,7 @@ def test_http_redirect_responses_keep_the_selected_request_lineage():
     assert journey.permits(SAP)
 
 
-async def journey_fixture(context, store, body, redirect=False):
+async def journey_fixture(context, service, body, redirect=False):
     async def serve(route):
         if route.request.method == 'POST':
             return await route.fulfill(body=f'<script>location.replace({SAP!r})</script>', content_type='text/html')
@@ -45,24 +46,22 @@ async def journey_fixture(context, store, body, redirect=False):
     await journey.install()
     bridge = ExtensionBridge(page, run.id)
     bridge.journey = journey
-    service = SimpleNamespace(store=store, hosts={}, journeys={run.id: journey})
-    service.describe = lambda run, page: AutomationService.describe(service, run, page)
-    return run, journey, bridge, service
+    return run, journey, bridge
 
 
 @pytest.mark.parametrize('control', ['link', 'button', 'popup', 'duplicate-listing-links', 'post-handoff'])
-async def test_apply_can_cross_domains_through_links_buttons_and_popups(fresh_context, store, control):
+async def test_apply_can_cross_domains_through_links_buttons_and_popups(fresh_context, store, control, service):
     body = f'<a href="{SAP}">Apply now</a>' if control == 'link' else f'''<button onclick="{'window.open' if control == 'popup' else 'location.assign'}('{SAP}')">Apply now</button>'''
     if control == 'duplicate-listing-links':
         body = '<a href="/talentcommunity/apply/42">Apply now »</a>' * 2
     if control == 'post-handoff':
         body = '<form method=POST action="https://career44.sapsf.com/careers"><input name=company value=fictional type=hidden><input name=career_job_req_id value=42 type=hidden><button>Apply now »</button></form>'
-    run, journey, bridge, service = await journey_fixture(fresh_context, store, body)
+    run, journey, bridge = await journey_fixture(fresh_context, service, body)
     if control == 'post-handoff':
         journey.data_entered = True  # The public routing-only POST is also needed after a previous sign-in.
-    problem, _ = await AutomationService.open_job(service, run, bridge.page)
+    await service.open_job(journey)
     bridge.sync_page()
-    assert problem == '' and journey.permits(bridge.page.url)
+    assert journey.permits(bridge.page.url)
     assert 'career44.sapsf.com' in bridge.page.url and run.listing_url == LISTING
     await bridge.page.get_by_role('heading', name='Create an Account').wait_for()
     store.put('auto_create_accounts', True)
@@ -70,28 +69,28 @@ async def test_apply_can_cross_domains_through_links_buttons_and_popups(fresh_co
     assert run.registration_attempted and run.interventions[-1].kind == 'activation'
 
 
-async def test_initial_listing_redirect_is_discovered_without_a_hostname_error(fresh_context, store):
-    run, journey, bridge, service = await journey_fixture(fresh_context, store, '', redirect=True)
-    problem, _ = await AutomationService.open_job(service, run, bridge.page)
-    assert problem == '' and journey.permits(bridge.page.url)
+async def test_initial_listing_redirect_is_discovered_without_a_hostname_error(fresh_context, store, service):
+    run, journey, bridge = await journey_fixture(fresh_context, service, '', redirect=True)
+    await service.open_job(journey)
+    assert journey.permits(bridge.page.url)
     assert run.listing_url == LISTING and 'requestParams' not in run.job_url
 
 
-async def test_a_retry_follows_the_apply_link_a_failed_opening_never_reached(fresh_context, store):
-    run, journey, bridge, service = await journey_fixture(fresh_context, store, f'<a href="{SAP}">Apply now</a>')
+async def test_a_retry_follows_the_apply_link_a_failed_opening_never_reached(fresh_context, store, service):
+    run, journey, bridge = await journey_fixture(fresh_context, service, f'<a href="{SAP}">Apply now</a>')
     await bridge.page.goto(LISTING)  # The first opening timed out with the tab on the listing.
     run.status = 'failed'
-    signal = SimpleNamespace(emit=lambda *_: None)
-    service.__dict__.update(sessions={run.id: (None, bridge)}, engines={}, verification_watchers={}, progress=signal, finished=signal,
-                            _stop_request=False, watch_submission=lambda run_id: asyncio.sleep(0), open_job=lambda run, page: AutomationService.open_job(service, run, page))
-    await AutomationService._run(service, run, profile_for('sap-successfactors'), None)
+    service.sessions[run.id] = Session(None, bridge)
+    service.current = Current(run.id, stop=False)  # Only the opening is under test: the pass stops as paused once it is open.
+    service.watch_submission = lambda run_id: asyncio.sleep(0)
+    await service._run(run, profile_for('sap-successfactors'), None)
     assert 'career44.sapsf.com' in run.job_url and run.listing_url == LISTING
 
 
 @pytest.mark.parametrize('destination', ['https://unrelated.example.test/signup', SAP.replace('company=fictional', 'company=other')])
-async def test_unrelated_navigation_is_readable_but_never_receives_credentials(fresh_context, store, vault, destination):
-    run, journey, bridge, service = await journey_fixture(fresh_context, store, f'<a href="{SAP}">Apply now</a>')
-    await AutomationService.open_job(service, run, bridge.page)
+async def test_unrelated_navigation_is_readable_but_never_receives_credentials(fresh_context, store, vault, destination, service):
+    run, journey, bridge = await journey_fixture(fresh_context, service, f'<a href="{SAP}">Apply now</a>')
+    await service.open_job(journey)
     await bridge.page.goto(destination)
     assert not journey.permits(destination)
     store.put('auto_create_accounts', True)
@@ -101,7 +100,7 @@ async def test_unrelated_navigation_is_readable_but_never_receives_credentials(f
     assert 'left the selected employer' in run.interventions[-1].message
 
 
-async def test_verification_observer_only_queues_a_resume_after_visible_success(context, store):
+async def test_verification_observer_only_queues_a_resume_after_visible_success(context, store, service):
     from tests.support import open_fixture
     page = await open_fixture(context, 'sap-successfactors', '<button>Sign Out</button>', url=SAP)
     run = ApplicationRun(job_url=SAP, status='needs_input', interventions=[InterventionRequest(kind='activation', message='Verify email')])
@@ -109,23 +108,24 @@ async def test_verification_observer_only_queues_a_resume_after_visible_success(
     bridge = ExtensionBridge(page, run.id)
     bridge.journey = ApplicationJourney(run, page)
     ready = []
-    service = SimpleNamespace(store=store, sessions={run.id: (None, bridge)}, resume_ready=SimpleNamespace(emit=ready.append))
-    await AutomationService.watch_verification(service, run.id)
+    service.sessions[run.id] = Session(None, bridge)
+    service.resume_ready.connect(ready.append)
+    await service.watch_verification(run.id)
     assert len(ready) == 1 and ready[0].status == 'queued' and ready[0].verification_continued
-    assert not store._vault().logins.items
+    assert not store.vault.logins.items
 
 
-async def test_page_scripts_cannot_grant_themselves_an_apply_journey(fresh_context, store):
-    run, journey, bridge, service = await journey_fixture(fresh_context, store, '<h1>Selected job</h1>')
-    await AutomationService.open_job(service, run, bridge.page)
+async def test_page_scripts_cannot_grant_themselves_an_apply_journey(fresh_context, store, service):
+    run, journey, bridge = await journey_fixture(fresh_context, service, '<h1>Selected job</h1>')
+    await service.open_job(journey)
     await bridge.page.evaluate("internBotApplicationIntent('not-the-private-click-token')")
     await bridge.page.goto('https://unrelated.example.test/signup')
     assert not journey.permits(bridge.page.url)
 
 
-async def test_an_unselected_popup_cannot_replace_the_application_tab(fresh_context, store):
-    run, journey, bridge, service = await journey_fixture(fresh_context, store, '<h1>Selected job</h1>')
-    await AutomationService.open_job(service, run, bridge.page)
+async def test_an_unselected_popup_cannot_replace_the_application_tab(fresh_context, store, service):
+    run, journey, bridge = await journey_fixture(fresh_context, service, '<h1>Selected job</h1>')
+    await service.open_job(journey)
     original = bridge.page
     async with fresh_context.expect_page() as opened:
         await original.evaluate("window.open('https://unrelated.example.test/')")
@@ -135,9 +135,9 @@ async def test_an_unselected_popup_cannot_replace_the_application_tab(fresh_cont
     assert journey.page == original
 
 
-async def test_cross_domain_post_cannot_forward_entered_credentials(fresh_context, store):
+async def test_cross_domain_post_cannot_forward_entered_credentials(fresh_context, store, service):
     body = '<form method=POST action="https://unrelated.example.test/collect"><input name=password type=password value=fixture-secret><button>Apply now</button></form>'
-    run, journey, bridge, service = await journey_fixture(fresh_context, store, body)
+    run, journey, bridge = await journey_fixture(fresh_context, service, body)
     await bridge.page.goto(LISTING)
     journey.data_entered = True
     failed = []
@@ -146,7 +146,7 @@ async def test_cross_domain_post_cannot_forward_entered_credentials(fresh_contex
     assert failed == ['net::ERR_BLOCKED_BY_CLIENT']
 
 
-async def test_login_that_loses_the_job_returns_through_the_original_listing(fresh_context, store, vault):
+async def test_login_that_loses_the_job_returns_through_the_original_listing(fresh_context, store, vault, service):
     from tests.support import FIXTURES
     home = 'https://career44.sapsf.com/career?company=fictional&career_ns=candidate_home'
     signed_in = False
@@ -169,15 +169,12 @@ async def test_login_that_loses_the_job_returns_through_the_original_listing(fre
     await journey.install()
     bridge = ExtensionBridge(page, run.id)
     bridge.journey = journey
-    service = SimpleNamespace(store=store, hosts={}, journeys={run.id: journey})
-    service.describe = lambda r,p: AutomationService.describe(service,r,p)
     returns = []
-    async def reopen():
+    async def opener(journey):
         returns.append(True)
-        run.job_url = run.listing_url
-        return await AutomationService.open_job(service, run, journey.page)
-    journey.reopen_job = reopen
-    await AutomationService.open_job(service, run, page)
+        return await service.open_job(journey)
+    journey.opener = opener
+    await service.open_job(journey)
     vault.save_credential(SAP, 'ada@example.test', 'SavedFixture1!')
     engine = ApplicationEngine(store)
     engine.SECTION_POLLS = 2
@@ -190,7 +187,7 @@ async def test_login_that_loses_the_job_returns_through_the_original_listing(fre
 # ByteDance as seen live: joinbytedance.com lists the job, its header's "Apply" is a guide, and "Apply to this job" opens the form
 # on jobs.bytedance.com, which shows its sign-in in place until you are signed in. Sign in, its agreement box and a link-styled
 # "Create account" sit beside the sign-in form, not in it.
-async def test_a_bytedance_listing_signs_in_with_the_saved_login_once_you_agree(fresh_context, store, vault):
+async def test_a_bytedance_listing_signs_in_with_the_saved_login_once_you_agree(fresh_context, store, vault, service):
     from core.automation.models import ApprovedAnswer
     from tests.support import FIXTURES
     listing, apply = 'https://joinbytedance.com/search/42', 'https://jobs.bytedance.com/en/resume/42/apply'
@@ -220,10 +217,8 @@ async def test_a_bytedance_listing_signs_in_with_the_saved_login_once_you_agree(
     await journey.install()
     bridge = ExtensionBridge(page, run.id)
     bridge.journey = journey
-    service = SimpleNamespace(store=store, hosts={}, journeys={run.id: journey})
-    service.describe = lambda r, p: AutomationService.describe(service, r, p)
-    problem, _ = await AutomationService.open_job(service, run, page)
-    assert problem == '' and (run.listing_url, run.job_url) == (listing, apply)
+    await service.open_job(journey)
+    assert (run.listing_url, run.job_url) == (listing, apply)
     vault.save_credential('https://jobs.bytedance.com/en/login', 'ada@example.test', 'SavedFixture1!')
     engine = ApplicationEngine(store)
     engine.SECTION_POLLS = 2
@@ -244,7 +239,7 @@ async def test_a_bytedance_listing_signs_in_with_the_saved_login_once_you_agree(
 # whose LOGIN often never enables, then to the application. That page's values come from your portal profile after its fields are
 # drawn, the ID number read-only; SUBMIT opens a Submission Declaration whose I AGREE sends it.
 @pytest.mark.parametrize('portal_name', ['Ada Example', 'Example Ada'])
-async def test_a_careers_gov_listing_signs_in_with_the_saved_login_and_its_authenticator_code(fresh_context, store, vault, portal_name):
+async def test_a_careers_gov_listing_signs_in_with_the_saved_login_and_its_authenticator_code(fresh_context, store, vault, portal_name, service):
     listing = 'https://jobs.careers.gov.sg/jobs/hrp/42/005056a3-d347-1fe1'
     portal = 'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA004/index.html#/JobDescription/42/005056a3-d347-1fe1'
     sent = []
@@ -286,10 +281,8 @@ async def test_a_careers_gov_listing_signs_in_with_the_saved_login_and_its_authe
     await journey.install()
     bridge = ExtensionBridge(page, run.id)
     bridge.journey = journey
-    service = SimpleNamespace(store=store, hosts={}, journeys={run.id: journey})
-    service.describe = lambda r, p: AutomationService.describe(service, r, p)
-    problem, _ = await AutomationService.open_job(service, run, page)
-    assert problem == '' and (run.listing_url, run.job_url) == (listing, portal)
+    await service.open_job(journey)
+    assert (run.listing_url, run.job_url) == (listing, portal)
     assert (run.company, run.role) == ('Department of Examples', 'Data Intern')  # Not the portal host's "Hrp".
     vault.save_credential('https://www.hrp.gov.sg', 'ada@example.test', 'SavedFixture1!')
     vault.logins.items['generic:www.hrp.gov.sg']['totp'] = '123456'
@@ -306,7 +299,7 @@ async def test_a_careers_gov_listing_signs_in_with_the_saved_login_and_its_authe
     assert run.status == 'ready_for_review' and {a.label: a.value for a in run.fields.values()} == {'Full name': 'Ada Example', 'ID number': 'S1234567D'}
     run.approved_review = review_values(run)
     await ApplicationEngine(store).start(run, profile_for('careersgov'), bridge)
-    assert run.submission_confirmed and run.pipeline == 'applied'
+    assert run.submitted_via == 'bot' and run.pipeline == 'applied'
 
 
 TALENTCONNECT = 'https://nus-talentconnect.app.kinobi.asia/jobs/1795745948358-data-intern-acme-sg'
@@ -317,9 +310,9 @@ NUS_SIGN_IN = 'https://vafs.u.nus.edu/adfs/ls?SAMLRequest=fixture'
 TALENTCONNECT_SAML = 'https://nus-talentconnect.server.kinobi.asia/api/auth/saml/callback'
 
 
-async def open_talentconnect(context, store, monkeypatch, record, body):
+async def open_talentconnect(context, service, monkeypatch, record, body):
     """Opens the job with `body(request)` answering every page."""
-    monkeypatch.setattr('core.automation.service.talentconnect_job', lambda match: [(match.string, record)])
+    monkeypatch.setattr('core.automation.sites.links.talentconnect_job', lambda match: [(match.string, record)])
     async def serve(route):
         await route.fulfill(body=body(route.request), content_type='text/html')
     await context.route('**/*', serve)
@@ -327,29 +320,31 @@ async def open_talentconnect(context, store, monkeypatch, record, body):
     run = ApplicationRun(job_url=TALENTCONNECT)
     journey = ApplicationJourney(run, page)
     await journey.install()
-    service = SimpleNamespace(store=store, hosts={}, journeys={run.id: journey})
-    service.describe = lambda r, p: AutomationService.describe(service, r, p)
-    problem, _ = await AutomationService.open_job(service, run, page)
-    return run, journey, page, problem, service
+    try:
+        await service.open_job(journey)
+        problem = ''
+    except LinkStop as stop:
+        problem = stop.message
+    return run, journey, page, problem
 
 
 @pytest.mark.parametrize('signed_in', [True, False])
-async def test_a_talentconnect_easy_apply_job_is_named_from_its_record_and_waits_for_your_nus_sign_in(fresh_context, store, monkeypatch, signed_in):
+async def test_a_talentconnect_easy_apply_job_is_named_from_its_record_and_waits_for_your_nus_sign_in(fresh_context, store, monkeypatch, signed_in, service):
     record = {'title': 'Data Intern', 'company': 'Acme', 'application_type': 'easy apply'}
-    run, _, _, problem, _ = await open_talentconnect(fresh_context, store, monkeypatch, record, lambda request: POSTING if signed_in else LANDING)
+    run, _, _, problem = await open_talentconnect(fresh_context, service, monkeypatch, record, lambda request: POSTING if signed_in else LANDING)
     assert problem == ('' if signed_in else 'Sign in to NUS TalentConnect with your NUS ID in Chromium, then resume.')
     assert (run.company, run.role, run.job_url, run.listing_url) == ('Acme', 'Data Intern', TALENTCONNECT, '')
 
 
-async def test_a_talentconnect_external_job_is_applied_for_on_the_employers_own_link(fresh_context, store, monkeypatch):
+async def test_a_talentconnect_external_job_is_applied_for_on_the_employers_own_link(fresh_context, store, monkeypatch, service):
     apply = 'https://boards.greenhouse.io/acme/jobs/1'
     record = {'title': 'Data Intern', 'company': 'Acme', 'application_type': 'external job', 'job_link': apply}
-    run, journey, page, problem, _ = await open_talentconnect(fresh_context, store, monkeypatch, record, lambda request: '<h1>Data Intern</h1>')
+    run, journey, page, problem = await open_talentconnect(fresh_context, service, monkeypatch, record, lambda request: '<h1>Data Intern</h1>')
     assert problem == '' and (run.listing_url, run.job_url) == (TALENTCONNECT, apply)
     assert page.url == apply and journey.permits(page.url) and (run.company, run.role) == ('Acme', 'Data Intern')
 
 
-async def test_your_nus_sign_in_gets_through_the_run_and_resume_reopens_the_posting(fresh_context, store, monkeypatch):
+async def test_your_nus_sign_in_gets_through_the_run_and_resume_reopens_the_posting(fresh_context, store, monkeypatch, service):
     sent, signed_in = [], []
     def body(request):
         if request.method == 'POST':
@@ -357,7 +352,7 @@ async def test_your_nus_sign_in_gets_through_the_run_and_resume_reopens_the_post
         if 'vafs.u.nus.edu' in request.url:  # Your NUS ID and password go to NUS, whose answer goes to TalentConnect.
             return f'<form method="post" action="{TALENTCONNECT_SAML if request.method == "POST" else "/adfs/ls/?client-request-id=1"}"><input name="f" value="1"></form>'
         return POSTING if signed_in else LANDING
-    run, journey, page, problem, service = await open_talentconnect(fresh_context, store, monkeypatch, {'application_type': 'easy apply'}, body)
+    run, journey, page, problem = await open_talentconnect(fresh_context, service, monkeypatch, {'application_type': 'easy apply'}, body)
     assert problem
     await page.goto(NUS_SIGN_IN)
     for _ in range(2):
@@ -369,13 +364,15 @@ async def test_your_nus_sign_in_gets_through_the_run_and_resume_reopens_the_post
     bridge = ExtensionBridge(page, run.id)
     bridge.journey = journey
     opened = []
-    async def open_job(run, page):
+    async def open_job(journey):
         signed_in.append(True)
-        opened.append(await AutomationService.open_job(service, run, page))
-        return 'Stop here.', []  # Only the reopening is under test.
-    signal = SimpleNamespace(emit=lambda *_: None)
-    service.__dict__.update(sessions={run.id: (None, bridge)}, engines={}, verification_watchers={}, progress=signal, finished=signal,
-                            _stop_request=False, watch_submission=lambda run_id: asyncio.sleep(0), open_job=open_job)
-    await AutomationService._run(service, run, profile_for('talentconnect'), None)
-    assert opened == [('', [])] and page.url == TALENTCONNECT
+        await AutomationService.open_job(service, journey)
+        opened.append(True)
+        raise LinkStop('Stop here.')  # Only the reopening is under test.
+    service.sessions[run.id] = Session(None, bridge)
+    service.current = Current(run.id, stop=False)
+    service.watch_submission = lambda run_id: asyncio.sleep(0)
+    service.open_job = open_job
+    await service._run(run, profile_for('talentconnect'), None)
+    assert opened == [True] and page.url == TALENTCONNECT
     assert not journey.permits(NUS_SIGN_IN)  # The posting's run no longer lets forms go to NUS.

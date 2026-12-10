@@ -1,7 +1,7 @@
 """Fail closed when an OS credential vault is unavailable."""
 import json
 
-from core.storage.onepassword import OnePasswordLogins
+from core.storage.onepassword import Login, LoginState, OnePasswordLogins
 
 TOKEN_KEY = "op-service-account-token"
 
@@ -27,10 +27,10 @@ class CredentialVault:
         return self.backend.get_password(self.service, key) or ""
 
     # creation_attempted is deliberately distinct from confirmed email verification.
-    def save_credential(self, site: str, username: str, password: str | None = None, state: str = "verified", **options):
+    def save_credential(self, site: str, username: str, password: str | None = None, state: LoginState = "verified", **options):
         self.logins.save_credential(site, username, password, state, **options)
 
-    def credential(self, site: str) -> dict:
+    def credential(self, site: str) -> Login:
         return self.logins.credential(site)
 
     def one_time_code(self, site) -> str:
@@ -39,7 +39,7 @@ class CredentialVault:
     def regenerate_password(self, site: str, password_recipe: str):
         self.logins.regenerate_password(site, password_recipe)
 
-    def set_account_state(self, site: str, state: str):
+    def set_account_state(self, site: str, state: LoginState):
         self.logins.set_account_state(site, state)
 
     def keychain_login(self, site: str) -> dict:

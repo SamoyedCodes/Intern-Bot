@@ -37,7 +37,7 @@ def import_csv(store, path):
             data = {k: v.strip() for k, v in zip(headers, source.values()) if k in CSV_FIELDS}
             if not data["role"]:
                 raise ValueError(f"Row {number}: a job title is required.")
-            data["job_url"] = canonical_url(data["job_url"], supported_only=False)
+            data["job_url"] = canonical_url(data["job_url"])
             data["pipeline"] = data.get("pipeline") or "applied"
             if data["pipeline"] not in PIPELINE:
                 raise ValueError(f"Row {number}: unknown pipeline status.")

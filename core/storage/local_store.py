@@ -9,15 +9,33 @@ import traceback
 from contextlib import contextmanager
 from pathlib import Path
 
-from core.automation.models import ApplicantProfile, ApplicationRun, ApprovedAnswer, now, stable_application_url, ats_name
+from pydantic import BaseModel, Field
+
+from core.automation.models import ApplicantProfile, ApplicationRun, ApprovedAnswer, now
 from core.storage.vault import CredentialVault
+
+
+class AutomationOptions(BaseModel):
+    """Defaults a new application takes (Settings → Automation)."""
+    auto_advance: bool = True
+    reuse_answers: bool = True
+    ai_match: bool = True
+
+
+class Settings(BaseModel):
+    """Desk-wide choices. Each is kept under its own state key (store.put(field name, value)); every default lives here."""
+    active_profile: str = "Default"
+    automation_options: AutomationOptions = Field(default_factory=AutomationOptions)
+    auto_create_accounts: bool = False
+    catchall_domain: str = ""
+    catchall_format: str = ""
 
 
 class LocalStore:
     def __init__(self, path="data/intern-bot.sqlite3", vault=None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.vault = vault
+        self._vault = vault
         with self.connect() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -40,27 +58,12 @@ class LocalStore:
         finally:
             db.close()
 
-    def migrate_local_engine(self):
-        """Invalidate verification only; preserve all historical submission decisions."""
-        with self.connect() as db:
-            if db.execute("SELECT 1 FROM state WHERE key='local_adapter_migration_v1'").fetchone():
-                return
-            for run_id, payload in db.execute("SELECT id,payload FROM runs").fetchall():
-                run = ApplicationRun.model_validate_json(payload)
-                if run.is_submitted or run.submitted_at:
-                    continue
-                run.fields, run.completed_sections = {}, []
-                if run.status in {"running", "ready_for_review"}:
-                    run.status = "needs_input"
-                db.execute("UPDATE runs SET payload=? WHERE id=?", (run.model_dump_json(), run_id))
-                db.execute("INSERT INTO events(run_id,at,kind,stage,note) VALUES (?,?,?,?,?)",
-                    (run_id, now(), "engine_migration", run.stage, "Local adapters require fresh verification. Chromium may require employer sign-in again; existing browser directories are preserved."))
-            db.execute("INSERT INTO state VALUES ('local_adapter_migration_v1','true')")
-
-    def _vault(self):
-        if self.vault is None:
-            self.vault = CredentialVault()
-        return self.vault
+    @property
+    def vault(self):
+        """The credential vault, opened on first use: the keychain is touched only when a credential is needed."""
+        if self._vault is None:
+            self._vault = CredentialVault()
+        return self._vault
 
     def get(self, key, default=None):
         with self.connect() as db:
@@ -71,9 +74,28 @@ class LocalStore:
         with self.connect() as db:
             db.execute("INSERT OR REPLACE INTO state VALUES (?, ?)", (key, json.dumps(value)))
 
+    def settings(self):
+        keys = (*Settings.model_fields, "auto_create_workday_accounts")
+        with self.connect() as db:
+            rows = db.execute(f"SELECT key, value FROM state WHERE key IN ({','.join('?' * len(keys))})", keys).fetchall()
+        values = {key: json.loads(value) for key, value in rows}
+        # The setting's name from when only Workday accounts were created.
+        legacy = values.pop("auto_create_workday_accounts", None)
+        values.setdefault("auto_create_accounts", legacy if legacy is not None else False)
+        return Settings.model_validate(values)
+
+    def new_run(self, **fields):
+        """An application that takes the automation defaults from Settings."""
+        options = self.settings().automation_options
+        return ApplicationRun(**{"auto_advance": options.auto_advance, "reuse_answers": options.reuse_answers, **fields})
+
+    def profile(self):
+        """The active profile."""
+        return ApplicantProfile.model_validate(self.get("verified_profile", {}))
+
     def profiles(self):
         profiles = self.get("profiles", {})
-        active = self.get("active_profile", "Default")
+        active = self.settings().active_profile
         profiles[active] = self.get("verified_profile", {})
         return {name: ApplicantProfile.model_validate(value) for name, value in profiles.items()}
 
@@ -90,8 +112,6 @@ class LocalStore:
             ])
 
     def save_run(self, run: ApplicationRun):
-        if ats_name(run.job_url) == 'SAP SuccessFactors':
-            run.job_url = stable_application_url(run.job_url)
         run.updated_at = now()
         with self.connect() as db:
             db.execute("INSERT OR REPLACE INTO runs VALUES (?, ?)", (run.id, run.model_dump_json()))

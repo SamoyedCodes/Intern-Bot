@@ -5,11 +5,21 @@ import json
 from pathlib import Path
 import re
 from datetime import datetime, timezone
+from enum import Enum
 from typing import Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+class Step(Enum):
+    """How a step of an application's pass over the page ends it."""
+    NEXT = 'look at the page again'
+    STOP = 'stop: the run needs you, is ready to approve, or was sent'
+
+
+NEXT, STOP = Step.NEXT, Step.STOP
 
 
 def now() -> str:
@@ -23,11 +33,15 @@ def normalized(text: str) -> str:
 CHOICE_KINDS = {"combobox", "select-one", "select-multiple", "radio"}
 
 
+# One phone device type under the names sites give it (Keppel's Workday says Mobile, Tencent's Cell).
+PHONE_DEVICES = {'mobile', 'cell', 'cellular', 'mobile phone', 'cell phone'}
+
+
 def same_choice(a, b) -> bool:
     """Whether option a is answer b: equal, equal once punctuation is ignored ("Mr" is "Mr."), or b qualified after a comma, bracket,
     dash or colon ("Singapore, SGP", "Yes - I am authorised", "Python (Programming Language)"; "Bachelors (Hons)" for "Bachelor's", whose
     apostrophe and full stops don't count), or a with a calling code added (an answer saved from a phone-code picker, "Singapore +65", for
-    the country "Singapore"). Mirrored by same() in extension/runtime.js."""
+    the country "Singapore"). Mirrored by same() in extension/shared.js."""
     a, b = normalized(str(a)), normalized(str(b))
     loose = lambda text: re.sub(r"[\W_]+", "", text)
     x, y = (re.sub(r"[.'’]", "", text) for text in (a, b))
@@ -49,9 +63,11 @@ def site_key(url: str) -> str:
 
 def job_identity(url: str) -> str:
     parsed = urlsplit(url)
+    # A posting's application route is the same job: Workday's /apply and /apply/applyManually, Lever's /apply.
+    path = re.sub(r"(?<=.)/apply(?:/\w+)?/?$", "", parsed.path)
     # Workday requisitions usually form the final suffix of the job slug.
-    match = re.search(r"(?:_|/)(R[-_]?\d+[\w-]*)/?$", parsed.path, re.I)
-    path = match.group(1).upper() if match else parsed.path.rstrip("/")
+    match = re.search(r"(?:_|/)(R[-_]?\d+[\w-]*)/?$", path, re.I)
+    path = match.group(1).upper() if match else path.rstrip("/")
     query = urlencode(sorted((k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k.lower() not in {"source", "ref", "referral", "gh_src"} and not k.lower().startswith("utm_")))
     return site_key(url) + ":" + path + ("?" + query if query else "") + ("#" + parsed.fragment if parsed.fragment else "")
 
@@ -60,13 +76,18 @@ def job_identity(url: str) -> str:
 ADAPTER_REGISTRY = [entry for name in ("generated", "adapters") for entry in json.loads((Path(__file__).resolve().parents[2] / "extension" / name / "registry.json").read_text())]
 
 
+def registry_matches(adapter: dict, url: str) -> bool:
+    """Whether a registry entry's URL pattern ([source, flags]) matches this URL."""
+    pattern = adapter.get("pattern")
+    return bool(pattern) and bool(re.search(pattern[0], url, re.I if len(pattern) > 1 and "i" in pattern[1] else 0))
+
+
 def ats_name(url: str) -> str:
     url = url if "://" in url else "https://" + url
     if not urlsplit(url).path:
         url += "/"
     for adapter in ADAPTER_REGISTRY:
-        pattern = adapter.get("pattern")
-        if pattern and re.search(pattern[0], url, re.I if len(pattern) > 1 and "i" in pattern[1] else 0):
+        if registry_matches(adapter, url):
             return adapter["name"]
     # Retain employer scoping for saved job-detail URLs before their application route opens.
     legacy = {"Workday": ("myworkdayjobs.com", "myworkday.com"), "Greenhouse": ("boards.greenhouse.io", "job-boards.greenhouse.io"), "Lever": ("jobs.lever.co",), "Ashby": ("jobs.ashbyhq.com",)}
@@ -74,18 +95,30 @@ def ats_name(url: str) -> str:
     return next((name for name, domains in legacy.items() if any(host == d or host.endswith("." + d) for d in domains)), "")
 
 
+# Shared hiring-platform hosts that name the employer in the first path segment (acme in boards.greenhouse.io/acme). The employer
+# key, the company name the desktop gives a pasted job, and Scout's board links all read it from here.
+PATH_TENANT_HOSTS = {"boards.greenhouse.io", "job-boards.greenhouse.io", "boards.eu.greenhouse.io", "job-boards.eu.greenhouse.io",
+                     "jobs.lever.co", "jobs.eu.lever.co", "jobs.ashbyhq.com", "apply.workable.com", "jobs.polymer.co", "jobs.jobvite.com",
+                     "jobs.smartrecruiters.com"}
+# Platforms whose application links carry no dependable employer, so each job is its own: one host for every employer (ADP, FormSG's
+# agencies), or an application route outside the tenant's path (SmartRecruiters' /oneclick-ui/).
+PER_JOB = {"ADP", "Paylocity", "SEEK", "UltiPro", "Dayforce", "FormSG", "Rippling", "Dover", "Comeet", "Gusto", "SmartRecruiters"}
+
+
+def path_tenant(url: str) -> str:
+    """The employer a shared hiring platform names first in its path ('embed' for an embedded board), else ''."""
+    parts = urlsplit(url if "://" in url else "https://" + url)
+    return parts.path.strip("/").split("/")[0] if parts.hostname in PATH_TENANT_HOSTS else ""
+
+
 def employer_key(url: str) -> str:
-    # FormSG hosts every agency's forms: each form is its own employer.
     if ats_name(url) == "SAP SuccessFactors":
         # Every job of one employer carries its company id; an address without one stands alone.
         companies = [value for key, value in parse_qsl(urlsplit(url if "://" in url else "https://" + url).query) if key == "company" and value]
         return site_key(url) + "/" + companies[0] if len(companies) == 1 else job_identity(url)
-    if ats_name(url) in {"ADP", "Paylocity", "SEEK", "UltiPro", "Dayforce", "FormSG"}:
+    if ats_name(url) in PER_JOB:
         return job_identity(url)
-    if ats_name(url) in {"Greenhouse", "Lever", "Ashby", "Workable", "Rippling", "Dover", "Comeet", "Gusto", "Polymer", "Jobvite", "SmartRecruiters"}:
-        if ats_name(url) in {"Rippling", "Dover", "Comeet", "Gusto", "SmartRecruiters"}:
-            return job_identity(url)
-        tenant = urlsplit(url).path.strip("/").split("/")[0]
+    if tenant := path_tenant(url):
         # Embedded boards identify the job through query parameters, not an employer path.
         return job_identity(url) if tenant == "embed" else site_key(url) + "/" + tenant
     return site_key(url)
@@ -138,8 +171,9 @@ def account_context(url: str) -> AccountContext | None:
     if name == "ByteDance":
         # One employer on its own host: the form, its sign-in and the pages between share one login.
         return AccountContext(provider="bytedance", tenant=p.hostname, login_url="https://" + p.hostname)
-    # Shared hiring/identity providers cannot safely fall back to a hostname-only login.
-    if name or re.search(r"(^|\.)(google|microsoftonline|live|apple|linkedin|auth0|okta)\.com$", p.hostname):
+    # Shared hiring/identity providers cannot safely fall back to a hostname-only login. Darwinbox gives each employer its own host,
+    # so its job pages share the generic hostname login with its sign-in pages, which its adapter doesn't match.
+    if name and name != "Darwinbox" or re.search(r"(^|\.)(google|microsoftonline|live|apple|linkedin|auth0|okta)\.com$", p.hostname):
         return None
     if any(key.casefold() in {'tenant', 'company', 'organization', 'realm', 'client_id'} for key, _ in parse_qsl(p.query)):
         return None
@@ -152,15 +186,16 @@ def application_scope(url: str) -> str:
 
 
 def stable_application_url(url: str) -> str:
+    """The link an application keeps: a SuccessFactors link loses its session parameters; any other is unchanged."""
+    if ats_name(url) != "SAP SuccessFactors":
+        return url
     p = urlsplit(canonical_url(url))
-    if ats_name(url) == "SAP SuccessFactors":
-        query = dict(parse_qsl(p.query))
-        stable = {k: query[k] for k in ("company", "career_job_req_id") if k in query}
-        if 'career_job_req_id' in stable:
-            stable['career_ns'] = 'job_listing'
-        # /portalcareer needs the session's _s.crb token once signed in (Synapxe answers "not authorized"); /career adds it.
-        return p._replace(path='/career' if p.path == '/portalcareer' else p.path, query=urlencode(stable), fragment="").geturl()
-    return url
+    query = dict(parse_qsl(p.query))
+    stable = {k: query[k] for k in ("company", "career_job_req_id") if k in query}
+    if 'career_job_req_id' in stable:
+        stable['career_ns'] = 'job_listing'
+    # /portalcareer needs the session's _s.crb token once signed in (Synapxe answers "not authorized"); /career adds it.
+    return p._replace(path='/career' if p.path == '/portalcareer' else p.path, query=urlencode(stable), fragment="").geturl()
 
 
 class Education(BaseModel):
@@ -294,8 +329,11 @@ class FieldAssessment(BaseModel):
     attempts: int = 0
 
 
+InterventionKind = Literal["answer", "conflict", "browser", "profile", "verification", "validation", "activation", "link"]
+
+
 class InterventionRequest(BaseModel):
-    kind: Literal["answer", "conflict", "browser", "profile", "verification", "validation", "activation", "link"]
+    kind: InterventionKind
     message: str
     field_key: str = ""
     question: str = ""
@@ -315,7 +353,6 @@ class ApplicationRun(BaseModel):
     company: str = ""
     role: str = "Internship"
     profile_name: str = "Default"
-    browser: Literal["chromium", "chrome", "firefox"] = "chromium"
     # Request mode prepares Workday's questions through its API before the shared browser completion flow.
     mode: Literal["classic", "request"] = "classic"
     auto_advance: bool = True
@@ -328,7 +365,9 @@ class ApplicationRun(BaseModel):
     submission_attempted: bool = False
     # The review you approved (review_values); Send clicks only while the rechecked form still matches it exactly.
     approved_review: dict[str, str] = Field(default_factory=dict)
-    submission_confirmed: bool = False
+    # How it was applied for: Intern-Bot sent it and saw the receipt, you did (in Chromium or elsewhere), or the employer
+    # already had an earlier application from this account.
+    submitted_via: Literal["", "bot", "you", "earlier"] = ""
     profile_revision: str = ""
     profile_snapshot: ApplicantProfile | None = None
     resume_digest: str = ""
@@ -353,8 +392,34 @@ class ApplicationRun(BaseModel):
     registration_attempted: bool = False
     login_attempted: bool = False
     verification_continued: bool = False
-    submitted_by_user: bool = False
+
+    @model_validator(mode="before")
+    @classmethod
+    def _legacy_submission_flags(cls, data):
+        # Runs saved before submitted_via kept one flag for each way.
+        if isinstance(data, dict) and {"submission_confirmed", "submitted_by_user", "already_applied"} & data.keys():
+            data = dict(data)
+            flags = [(data.pop("submission_confirmed", False), "bot"), (data.pop("submitted_by_user", False), "you"),
+                     (data.pop("already_applied", False), "earlier")]
+            data.setdefault("submitted_via", next((via for on, via in flags if on), ""))
+        return data
+
+    @field_validator("job_url")
+    @classmethod
+    def _stable_job_url(cls, url: str) -> str:
+        return stable_application_url(url)
 
     @property
     def is_submitted(self) -> bool:
-        return self.submitted_by_user or self.submission_confirmed
+        return bool(self.submitted_via)
+
+    @property
+    def is_done(self) -> bool:
+        """Applied, or moved along in your tracker: Intern-Bot has nothing left to send."""
+        return self.is_submitted or bool(self.submitted_at) or self.pipeline != "saved"
+
+    def mark_applied(self, via):
+        """Record the application as made. An earlier one keeps no date: it wasn't made today."""
+        self.submitted_via, self.pipeline, self.interventions = via, "applied", []
+        if via != "earlier":
+            self.submitted_at = self.submitted_at or now()

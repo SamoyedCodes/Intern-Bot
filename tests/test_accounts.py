@@ -207,20 +207,75 @@ async def test_unused_login_with_a_password_the_form_rejects_is_regenerated(cont
     assert await page.evaluate('window.sent[2]') == vault.credential(SAP)['password']
 
 
-async def test_captcha_pauses_before_signup_and_can_continue_after_manual_completion(context, store):
+@pytest.mark.parametrize('extra, response', [
+    ('<iframe src="https://captcha.example.test/recaptcha/api2/anchor" srcdoc="Challenge"></iframe><textarea name=g-recaptcha-response hidden></textarea>',
+     'g-recaptcha-response'),
+    # Turnstile keeps its box in a closed shadow root (Darwinbox's sign-in); only its empty response field is in the page.
+    ('<div><div></div><input type=hidden name=cf-turnstile-response></div>', 'cf-turnstile-response'),
+])
+async def test_captcha_pauses_before_signup_and_can_continue_after_manual_completion(context, store, extra, response):
     store.put('auto_create_accounts', True)
-    extra = '<iframe src="https://captcha.example.test/recaptcha/api2/anchor" srcdoc="Challenge"></iframe><textarea name=g-recaptcha-response hidden></textarea>'
     run, page, engine = await run_account(context, store, html=signup(extra=extra))
     assert not run.registration_attempted and run.interventions[-1].field_key == 'account-challenge'
-    await page.locator('[name=g-recaptcha-response]').evaluate("e=>e.value='solved-fixture-token'")
+    await page.locator(f'[name={response}]').evaluate("e=>e.value='solved-fixture-token'")
     await engine.resume(run, profile_for('sap-successfactors'), ExtensionBridge(page, run.id))
     assert run.registration_attempted and run.interventions[-1].kind == 'activation'
     assert b'solved-fixture-token' not in store.path.read_bytes()
 
 
+def darwinbox_signup():
+    """Darwinbox's sign-in and sign-up: inputs inside dbx-textinput web components, a <div> for "Sign Up", a terms box only Angular
+    marks required, and a Verify beside the email (shown once an address is typed) that emails the code the sign-up needs."""
+    box = lambda kind, hint: f'<dbx-textinput type={kind} placeholder="{hint}"></dbx-textinput>'
+    sign_in = (f'<form onsubmit="event.preventDefault()"><label>Email ID</label>{box("text", "Enter email ID")}'
+               f'<label>Password</label>{box("password", "Enter password")}<button type=submit>Sign In</button></form>'
+               '<div data-testid=auth-login-signup-link-btn onclick="show(\'create\')"><span>Sign Up</span></div>')
+    create = (f'<form onsubmit="event.preventDefault();window.creates=(window.creates||0)+1"><div><label>Email ID *</label>'
+              f'{box("text", "Enter email ID")}<span id=verify hidden>Verify</span></div>'
+              f'<label>Create password *</label>{box("password", "Enter password")}<label>Confirm password *</label>{box("password", "Enter password")}'
+              '<div><input type=checkbox id=terms class=ng-invalid onchange="this.className=this.checked?\'\':\'ng-invalid\'">'
+              '<label for=terms>I agree to the </label><a>terms and conditions</a></div><button type=submit>Sign Up</button></form>')
+    return '''<div id=root></div><script>
+      customElements.define('dbx-textinput', class extends HTMLElement {
+        connectedCallback() {
+          this.attachShadow({mode: 'open'}).innerHTML = `<input type=${this.getAttribute('type')} placeholder="${this.getAttribute('placeholder')}">`;
+          this.shadowRoot.querySelector('input').addEventListener('input', e => {
+            this.value = e.target.value;
+            const verify = document.getElementById('verify');
+            if (verify && this === document.querySelector('dbx-textinput')) verify.hidden = !this.value.includes('@');
+          });
+        }
+      });
+      const pages = PAGES;
+      function show(name) { document.getElementById('root').innerHTML = pages[name]; }
+      show('sign_in');</script>'''.replace('PAGES', json.dumps({'sign_in': sign_in, 'create': create}))
+
+
+async def test_a_signup_that_needs_an_emailed_code_is_filled_and_left_for_you_to_send(context, store, vault):
+    store.put('auto_create_accounts', True)
+    run, page, engine = await run_account(context, store, html=darwinbox_signup())
+    login = vault.credential(SAP)
+    values = await page.evaluate("[...document.querySelectorAll('dbx-textinput')].map(e => e.shadowRoot.querySelector('input').value)")
+    assert values == [login['username'], login['password'], login['password']]
+    assert await page.locator('#terms').is_checked() and not await page.evaluate('window.creates||0')
+    assert run.interventions[-1].kind == 'activation' and login['username'] in run.interventions[-1].message
+    assert login['state'] == 'pending_verification' and run.registration_attempted
+    # You verify the email and sign up in Chromium; Darwinbox then opens the application, which proves the new login works.
+    application = (FIXTURES / 'sap-successfactors.html').read_text().split('<body>', 1)[1].split('</body>', 1)[0]
+    await page.evaluate('html => document.body.innerHTML = html', application)
+    run.verification_continued = True
+    await engine.resume(run, profile_for('sap-successfactors'), ExtensionBridge(page, run.id))
+    assert vault.credential(SAP)['state'] == 'verified'
+    assert await page.locator('#fName').input_value() == 'Ada'
+
+
 def test_account_identity_ignores_job_locale_and_temporary_tokens_but_keeps_tenants():
     assert application_scope(SAP) == application_scope(SAP.replace('req_id=42', 'req_id=99') + '&lang=fr_FR&requestParams=expired')
     assert application_scope(SAP) != application_scope(SAP.replace('company=fictional', 'company=other'))
+    # A Darwinbox employer's job, sign-in and application pages share one login; another employer's host has its own.
+    darwinbox = 'https://acme.darwinbox.com/ms/candidatev2/main/'
+    assert application_scope(darwinbox + 'careers/jobDetails/a1b2?job_portal_name=c3') == application_scope(darwinbox + 'auth/login') \
+        == application_scope(darwinbox + 'applications/a1b2?title=Intern') != application_scope(darwinbox.replace('acme', 'other') + 'auth/login')
 
 
 def test_sap_records_keep_the_job_but_not_expiring_authentication_parameters(store):

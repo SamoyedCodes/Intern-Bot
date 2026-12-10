@@ -80,7 +80,7 @@ def ai_config(store):
     model = store.get(f"{provider}_model", spec["model"])
     url = store.get(f"{provider}_url", spec.get("url", ""))
     local = provider == "compatible" and is_local(url)
-    key = "" if local else store._vault().get(f"{provider}-api-key")
+    key = "" if local else store.vault.get(f"{provider}-api-key")
     if not model or (not key and provider != "compatible"):
         return None
     return {"provider": provider, "name": spec["name"], "model": model, "url": url, "key": key, "local": local,

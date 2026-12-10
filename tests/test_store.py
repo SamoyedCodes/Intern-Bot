@@ -1,14 +1,14 @@
-from core.automation.models import ApplicantProfile, ApplicationRun, FieldAssessment
+from core.automation.models import ApplicantProfile, ApplicationRun
 from core.storage.local_store import LocalStore
 
 URL = 'https://a.wd1.myworkdayjobs.com/job/R1'
 
 
 def test_secrets_stay_in_the_keychain_and_never_reach_sqlite(store):
-    store._vault().save_credential('a.wd1.myworkdayjobs.com', 'alias@example.test', 'UniqueSecret123')
+    store.vault.save_credential('a.wd1.myworkdayjobs.com', 'alias@example.test', 'UniqueSecret123')
     store.put('verified_profile', ApplicantProfile(first_name='Ada').model_dump())
     store.save_run(ApplicationRun(job_url=URL))
-    assert store._vault().credential('a.wd1.myworkdayjobs.com')['password'] == 'UniqueSecret123'
+    assert store.vault.credential('a.wd1.myworkdayjobs.com')['password'] == 'UniqueSecret123'
     assert b'UniqueSecret123' not in store.path.read_bytes()
     assert store.get('verified_profile')['first_name'] == 'Ada'
 
@@ -47,23 +47,6 @@ def test_named_profiles_keep_the_default_and_run_snapshots(store):
     store.save_profile('Engineering', ApplicantProfile(first_name='Updated'))
     assert store.get_run(run.id).profile_snapshot.first_name == 'Grace'
     assert LocalStore(store.path).profiles()['Engineering'].first_name == 'Updated'
-
-
-def test_engine_migration_runs_once_and_resets_only_unsubmitted_checks(store):
-    field = FieldAssessment(key='old', label='Old', disposition='verified')
-    pending = ApplicationRun(job_url='https://jobs.example.test/1', status='ready_for_review', browser='firefox',
-                             fields={'old': field}, completed_sections=['old'], submission_attempted=True)
-    submitted = ApplicationRun(job_url='https://jobs.example.test/2', fields={'old': field}, submission_confirmed=True)
-    store.save_run(pending)
-    store.save_run(submitted)
-    store.record_event(pending.id, 'old_event', 'old')
-    store.migrate_local_engine()
-    store.migrate_local_engine()
-    restored = store.get_run(pending.id)
-    assert restored.status == 'needs_input' and restored.fields == {} and restored.completed_sections == []
-    assert restored.submission_attempted and restored.browser == 'firefox'
-    assert store.get_run(submitted.id).fields == {'old': field}
-    assert [e['kind'] for e in store.events(pending.id)] == ['old_event', 'engine_migration']
 
 
 def test_stop_report_groups_reasons_by_site_and_counts_runs_not_events(store):

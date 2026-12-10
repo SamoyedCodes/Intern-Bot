@@ -6,8 +6,8 @@ from pathlib import Path
 
 from core.automation.engine import ApplicationEngine
 from core.automation.extension_bridge import ExtensionBridge
-from core.automation.fields import FormField
-from core.automation.models import ApplicantProfile, ApplicationRun, Experience, site_key, AccountContext, account_context
+from core.automation.review import review_values
+from core.automation.models import ApplicantProfile, ApplicationRun, Experience, AccountContext, account_context
 from core.automation.speedy_profile import translate
 
 FIXTURES = Path(__file__).parent / 'fixtures' / 'speedyapply'
@@ -123,12 +123,56 @@ async def prepare(page, store, site, profile=None, run=None):
     engine = ApplicationEngine(store)
     engine.bridge = bridge
     found = await bridge.discover()
-    assert len(found['matches']) == 1, found
-    assert found['matches'][0]['adapter']['id'] == site
+    assert len(found.matches) == 1, found
+    assert found.matches[0].adapter.id == site
     config = translate(profile, run, store.answers())
     config['adapter'] = site
     # These fixtures represent sites which already display a resume receipt.
     config['profile']['resumeData'] = {'fileName': 'fixture.pdf'}
-    result = await bridge.command('prepare', config, binding=found['matches'][0])
-    await engine.authorize(run, profile, [FormField(**f) for f in result['fields']])
+    result = await bridge.command('prepare', config, binding=found.matches[0])
+    await engine.authorize(run, profile, result.fields)
     return bridge, engine, run, profile, config
+
+
+COUNT_SUBMISSION = 'window.submissions=(window.submissions||0)+1'
+
+
+DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+
+async def apply(store, page, run, profile=None):
+    return await ApplicationEngine(store).start(run, profile or profile_for('greenhouse'), ExtensionBridge(page, run.id))
+
+
+async def apply_and_send(store, page, run, profile=None, bridge=None):
+    """Prepare to review, approve exactly what was reviewed (as Approve & send does), then resume to send it."""
+    run = await ApplicationEngine(store).start(run, profile or profile_for('greenhouse'), bridge or ExtensionBridge(page, run.id))
+    if run.status == 'ready_for_review' and not run.interventions:
+        run.approved_review = review_values(run)
+        run = await ApplicationEngine(store).start(run, profile or profile_for('greenhouse'), bridge or ExtensionBridge(page, run.id))
+    return run
+
+
+def record_commands(bridge, before=None, after=None):
+    """Log every extension command; `await before(name)` runs ahead of each one and `after(name)` once it returns."""
+    sent, command = [], bridge.command
+    async def recorded(name, payload=None, binding=None):
+        sent.append(name)
+        if before:
+            await before(name)
+        result = await command(name, payload, binding)
+        if after:
+            after(name)
+        return result
+    bridge.command = recorded
+    return sent
+
+
+URL = 'https://a.wd1.myworkdayjobs.com/job/R123'
+
+
+def capture_starts(view, monkeypatch):
+    """Replace the browser service with a recorder of (run, profile, credential) starts."""
+    started = []
+    monkeypatch.setattr(view.service, 'start', lambda run, profile, credential, **kwargs: started.append((run, profile, dict(credential) if credential else credential)) or True)
+    return started

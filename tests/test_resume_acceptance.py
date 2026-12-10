@@ -26,9 +26,9 @@ async def test_supplied_resume_upload_pause_resume_and_final_review(context, sto
     engine.emit = pause_after_upload
     await engine.start(run, profile, bridge)
     assert run.status == 'needs_input' and not run.submission_attempted
-    uploaded = next(f for f in (await bridge.command('scan'))['fields'] if f['kind'] == 'file')
-    assert uploaded['file_digest'] == hashlib.sha256(resume.read_bytes()).hexdigest()
-    assert uploaded['value'] == resume.name
+    uploaded = next(f for f in (await bridge.command('scan')).fields if f.kind == 'file')
+    assert uploaded.file_digest == hashlib.sha256(resume.read_bytes()).hexdigest()
+    assert uploaded.value == resume.name
     store.save_answer(ApprovedAnswer(question='Fictional availability', value=True, scope_key=run.id))
     restored = store.get_run(run.id)
     await ApplicationEngine(store).resume(restored, profile, bridge)

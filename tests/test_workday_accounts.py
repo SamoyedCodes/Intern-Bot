@@ -4,13 +4,48 @@ import json
 
 import pytest
 
-from core.automation.engine import SIGN_IN_HANDOFF, ApplicationEngine
+from core.automation.sites import SECURITY_CHECK_KEY, WORKDAY
+from core.automation.engine import ALREADY_APPLIED, ApplicationEngine
 from core.automation.extension_bridge import ExtensionBridge
 from core.automation.models import CHECKING_LOGIN, SIGNING_IN, ApplicantProfile, ApplicationRun, ApprovedAnswer, employer_key
+from core.automation.sites.workday_api import RequestEngine
+from core.automation.service import Session
 from tests.support import account_pages, open_fixture, prepare
 
 LOGIN, PASSWORD = 'acme_intern@apps.example.test', 'Fixture-only-1!'
 SIGN_IN_PAGE = '''<div data-automation-id="signInPage"><label>Email<input autocomplete=email></label><label>Password<input type=password></label><button type=button data-automation-id=signInSubmitButton onclick="window.logins=(window.logins||0)+1">Sign In</button></div>'''
+
+
+@pytest.mark.parametrize('mode', ['desktop', 'request', 'request-navigation'])
+async def test_workday_security_check_waits_for_the_posting_in_the_same_tab(context, store, service, mode):
+    security = '<h1>Security Check</h1><p>Support ID: fixture — Client IP: example</p>'
+    page = await open_fixture(context, 'workday', security)
+    run = ApplicationRun(job_url=page.url)
+    bridge = ExtensionBridge(page, run.id)
+    engine = ApplicationEngine(store) if mode == 'desktop' else RequestEngine(store)
+    if mode == 'request-navigation':
+        await page.set_content('<h1>Intern</h1>')  # The check first appears when Apply Manually opens.
+    await engine.start(run, ApplicantProfile(), bridge)
+    assert run.status == 'needs_input' and run.interventions[-1].field_key == SECURITY_CHECK_KEY
+    assert not run.login_attempted and not run.submission_attempted
+    if mode != 'request-navigation':
+        assert page.url == run.job_url
+    if mode == 'desktop':
+        # What the watcher asks on each poll: not while the check, a loading page or another job's posting shows.
+        assert not await WORKDAY.posting_ready(page, run.job_url)
+        await page.set_content('<h1>Loading</h1>')
+        assert not await WORKDAY.posting_ready(page, run.job_url)
+        await page.set_content('<button data-automation-id=adventureButton>Apply</button>')
+        await page.evaluate("history.pushState({}, '', '/jobs/job/other')")
+        assert not await WORKDAY.posting_ready(page, run.job_url)
+        await page.evaluate("url => history.replaceState({}, '', url)", run.job_url)
+        assert await WORKDAY.posting_ready(page, run.job_url)
+        ready = []
+        service.sessions[run.id] = Session(None, bridge)
+        service.resume_ready.connect(ready.append)
+        await asyncio.wait_for(service.watch_verification(run.id), 5)
+        assert len(ready) == 1 and ready[0].status == 'queued' and not ready[0].verification_continued
+        assert ready[0].stage != 'start'  # The scheduler keeps the existing tab on resume.
 
 
 @pytest.mark.parametrize('replacement', [False, True])
@@ -194,7 +229,7 @@ async def test_login_appearing_after_prepare_uses_authentication_flow(context, s
         result = await command(name, payload, binding)
         if name == 'prepare' and first_prepare:
             first_prepare = False
-            result['fields'] = []  # The sign-in controls appear after the first scan.
+            result.fields = []  # The sign-in controls appear after the first scan.
         return result
 
     bridge.command = delayed_fields
@@ -265,10 +300,19 @@ async def test_a_saved_login_leaves_create_account_for_sign_in_despite_a_header_
     assert await page.evaluate('[window.logins || 0, window.creates || 0, window.header || 0]') == [1, 0, 0]
 
 
-async def test_a_job_you_already_applied_for_says_so_instead_of_asking_for_fields(context, store):
+@pytest.mark.parametrize('site, html', [
     # Seen live on UOB once the application had been sent from the browser.
-    html = '<div data-automation-id="jobPostingPage"><h2>Product Management Intern</h2><p>You&rsquo;ve already applied for this job.</p><a href="#">View My Applications</a></div>'
-    page = await open_fixture(context, 'workday', html)
+    ('workday', '<div data-automation-id="jobPostingPage"><h2>Product Management Intern</h2><p>You&rsquo;ve already applied for this job.</p><a href="#">View My Applications</a></div>'),
+    # Seen live on Temasek, whose page is one form without fields: Apply was looked for again on every pass until the section limit.
+    ('sap-successfactors', '<form><h2>Career Opportunities</h2><p>You already applied for this position.</p><button>Back to Job Listings</button></form>'),
+])
+async def test_a_job_you_already_applied_for_is_marked_already_applied(context, store, site, html):
+    page = await open_fixture(context, site, html)
     run = await ApplicationEngine(store).start(ApplicationRun(job_url=page.url), ApplicantProfile(), ExtensionBridge(page, 'already-applied'))
-    assert [i.message for i in run.interventions] == ["The employer says you've already applied for this job. If you sent it, press I submitted it."]
-    assert not run.is_submitted  # Only you confirm a send.
+    assert run.submitted_via == 'earlier' and run.pipeline == 'applied' and not run.interventions
+    assert not run.submission_attempted  # Nothing was sent.
+
+
+def test_a_posting_that_mentions_earlier_applications_is_not_already_applied():
+    assert not ALREADY_APPLIED.search('About the role\nIf you have already applied for this position, there is no need to apply again.')
+    assert ALREADY_APPLIED.search('Career Opportunities\nYou already applied for this position.')

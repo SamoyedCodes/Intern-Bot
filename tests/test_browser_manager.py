@@ -1,9 +1,9 @@
 import json
-from types import SimpleNamespace
 
 import pytest
 
 from core.automation.models import ApplicationRun
+from core.automation.sites.links import LinkStop
 from core.browser.playwright_mgr import AsyncPlaywrightManager
 
 pytestmark = pytest.mark.browser
@@ -109,8 +109,8 @@ APPLY = 'https://boards.greenhouse.io/acme/jobs/1'
     ('<p>This job is no longer accepting applications.</p>', 200, 'closed'),
     ('Not found', 404, 'missing'),
 ])
-async def test_a_careers_listing_is_followed_to_one_clear_application(context, store, listing, status, expected):
-    from core.automation.service import AutomationService
+async def test_a_careers_listing_is_followed_to_one_clear_application(context, service, listing, status, expected):
+    from core.automation.journey import ApplicationJourney
     from tests.support import FIXTURES
     page = await context.new_page()
     async def serve(route):
@@ -118,16 +118,38 @@ async def test_a_careers_listing_is_followed_to_one_clear_application(context, s
         body = listing if url.startswith(LISTING) else (FIXTURES / 'greenhouse.html').read_text().replace('<form', '<h1>Data Science Intern</h1><form', 1)
         await route.fulfill(status=status if url.startswith(LISTING) else 200, body=body, content_type='text/html')
     await page.route('**/*', serve)
-    service = SimpleNamespace(hosts={}, store=store)
-    service.describe = lambda run, page: AutomationService.describe(service, run, page)
     run = ApplicationRun(job_url=LISTING)
-    problem, options = await AutomationService.open_job(service, run, page)
+    try:
+        await service.open_job(ApplicationJourney(run, page))
+        problem, options = '', []
+    except LinkStop as stop:
+        problem, options = stop.message, stop.options
     if expected == 'resolved':
         assert problem == '' and run.listing_url == LISTING and run.job_url.startswith(APPLY) and page.url.startswith(APPLY)
-        assert service.hosts[run.id] == 'boards.greenhouse.io'
         assert (run.company, run.role) == ('Acme', 'Data Science Intern')
     else:
-        assert run.job_url == LISTING and not run.listing_url and service.hosts[run.id] == 'careers.acme.test'
+        assert run.job_url == LISTING and not run.listing_url
         assert {'choose': 'more than one', 'closed': 'closed', 'missing': 'HTTP 404'}[expected] in problem
         assert options == ([APPLY, 'https://jobs.lever.co/acme/2'] if expected == 'choose' else [])
+    await page.close()
+
+
+async def test_apply_links_through_go_gov_sg_lead_to_the_form_they_redirect_to(context, service, monkeypatch):
+    # MAS's internship page: every project's "Apply here." goes through one go.gov.sg short link to its FormSG form.
+    from types import SimpleNamespace
+    from core.automation.journey import ApplicationJourney
+    short, form = 'https://go.gov.sg/mas-university-internship', 'https://form.gov.sg/6a86bbcb455b89e7c4178113'
+    page = await context.new_page()
+    listing = '<h1>University Internship Openings</h1>' + f'<a href="{short}">Apply here.</a>' * 3
+    await page.route('**/*', lambda route: route.fulfill(body=listing if route.request.url.startswith(LISTING) else '<form></form>', content_type='text/html'))
+    asked = []
+
+    async def get(url, max_redirects=None):  # page.route doesn't see page.request's calls.
+        asked.append((url, max_redirects))
+        return SimpleNamespace(headers={'location': form} if len(asked) > 1 else {})  # A first visit gets go.gov.sg's phishing notice.
+    monkeypatch.setattr(page.request, 'get', get)
+    run = ApplicationRun(job_url=LISTING)
+    await service.open_job(ApplicationJourney(run, page))
+    assert (run.listing_url, run.job_url, page.url) == (LISTING, form, form)
+    assert asked == [(short, 0)] * 2  # Read without following it: once more after the notice, never once per Apply link.
     await page.close()

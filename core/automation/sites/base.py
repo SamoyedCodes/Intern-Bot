@@ -1,0 +1,58 @@
+"""How a hiring site's flow may differ from the engine's default. Each hook's default is what every site without its own policy gets."""
+import re
+
+# The intervention a site's "verify you are human" page stops on; the verification watcher resumes the run once it clears.
+SECURITY_CHECK_KEY = 'workday-security-check'
+# A step-list entry that is the site's sign-in rather than part of the application.
+SIGN_IN_STEP = re.compile(r'sign in|create account', re.I)
+
+
+class SitePolicy:
+    # A password field on its application page is its own sign-in, which the account flow handles.
+    password_is_sign_in = False
+    # What to tell you when the site puts its bot check in front of the application.
+    check_message = ''
+
+    # Chosen by the page's adapter (sites.policy_for).
+
+    @staticmethod
+    def section_url(url):
+        """The part of a page's URL that names its section."""
+        return url
+
+    @staticmethod
+    def past_sign_in(steps):
+        """Whether the site's step list alone proves you are signed in."""
+        return False
+
+    @staticmethod
+    def missing_rows(profile, fields):
+        """(shown, wanted, noun) for each kind of profile entry the form shows too few rows of."""
+        return []
+
+    @staticmethod
+    def open_polls(opened):
+        """Quarter-second looks for the page to move after the adapter pressed `opened` (a link's id, or 'native')."""
+        return 40
+
+    @staticmethod
+    def review_error(evidence, summary, profile, run, answers, account_email=''):
+        """Why the site's own review can't be reconciled with the verified fields ('' when it can), or None to reconcile it row by row."""
+        return None
+
+    # Chosen by the page's address (sites.policy_at).
+
+    @staticmethod
+    async def security_check(page):
+        """Whether the site's bot check covers the tab."""
+        return False
+
+    @staticmethod
+    async def posting_ready(page, job_url):
+        """After the bot check: whether this job is in the tab again with the check gone."""
+        return True
+
+    @staticmethod
+    def quiet_request(request):
+        """A request of the site's own that is not form activity, so nothing waits on it."""
+        return False

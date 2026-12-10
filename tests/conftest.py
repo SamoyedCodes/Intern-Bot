@@ -59,6 +59,15 @@ def store(tmp_path, vault):
     return LocalStore(tmp_path / 'state.db', vault)
 
 
+@pytest.fixture
+def service(store):
+    """The real automation service; tests run its coroutines on their own loop, and its idle loop thread stops afterwards."""
+    from core.automation.service import AutomationService
+    service = AutomationService(store)
+    yield service
+    service.loop.call_soon_threadsafe(service.loop.stop)
+
+
 @pytest.fixture(scope='session')
 def qt_app():
     from PySide6.QtWidgets import QApplication

@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+from typing import Literal, TypedDict
 from urllib.parse import urlsplit
 
 from core.automation.models import AccountContext, account_context
@@ -14,6 +15,16 @@ STATE = "intern_bot_state"
 # Words in a login's title or username that say nothing about which employer it belongs to.
 GENERIC = {"intern", "interns", "internship", "career", "careers", "job", "jobs", "login", "account", "sap", "successfactors", "workday"}
 NO_TOKEN = "Paste your 1Password service account token in Profile → Employer accounts."
+# Where a saved login stands with its employer: saved but never submitted, sent to Create Account, waiting for the email link,
+# confirmed created, or proven by a sign-in. Logins you saved by hand carry none and read as verified.
+LoginState = Literal["new", "creation_attempted", "pending_verification", "created", "verified"]
+
+
+class Login(TypedDict, total=False):
+    """A saved login as the engine holds it; empty when the employer has none in Job Sites."""
+    username: str
+    password: str
+    state: LoginState
 
 
 class AmbiguousLogins(RuntimeError):
@@ -85,7 +96,7 @@ class OnePasswordLogins:
                  for name in (item.get("title") or "", (item.get("additional_information") or "").split("@")[0])]
         return any(len(n) >= 3 and (e.startswith(n) or n.startswith(e)) for n in names for e in employers)
 
-    def credential(self, site: str) -> dict:
+    def credential(self, site: str) -> Login:
         item_id = self._find(site)
         if not item_id:
             return {}
@@ -104,7 +115,7 @@ class OnePasswordLogins:
         fields = json.loads(self.op("item", "get", item_id, "--vault", VAULT, "--format", "json")).get("fields") or [] if item_id else []
         return next((f.get("totp") or "" for f in fields if f.get("type") == "OTP"), "")
 
-    def save_credential(self, site: str, username: str, password: str | None = None, state: str = "verified", *, password_recipe="24,letters,digits,symbols"):
+    def save_credential(self, site: str, username: str, password: str | None = None, state: LoginState = "verified", *, password_recipe="24,letters,digits,symbols"):
         """Create the login; with no password, 1Password generates one. Passwords go on stdin, never argv."""
         account = site if isinstance(site, AccountContext) else account_context(site)
         if account is None:
@@ -128,7 +139,7 @@ class OnePasswordLogins:
             raise ValueError("No saved login for this employer.")
         self.op("item", "edit", item_id, "--vault", VAULT, "--generate-password=" + password_recipe)
 
-    def set_account_state(self, site: str, state: str):
+    def set_account_state(self, site: str, state: LoginState):
         item_id = self._find(site)
         if not item_id:
             raise ValueError("No saved login for this employer.")

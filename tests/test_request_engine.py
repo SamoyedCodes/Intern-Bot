@@ -2,11 +2,13 @@
 import json
 
 import pytest
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from urllib.parse import parse_qs, urlsplit
 
 from core.automation.extension_bridge import ExtensionBridge
 from core.automation.models import ApplicationRun, ApprovedAnswer
-from core.automation.request_engine import SINGLE, TEXT, RequestEngine, apply_url
+from core.automation.sites.workday_api import SINGLE, TEXT, Draft, RequestEngine, apply_url
 from tests.support import profile_for
 
 URL = 'https://example.wd1.myworkdayjobs.com/en-US/Careers/job/Singapore/Intern_R123'
@@ -170,10 +172,9 @@ class QuestionnairePage:
 
 def questionnaire_engine(store):
     engine = RequestEngine(store)
-    engine.page = QuestionnairePage()
-    engine.tenant, engine.site, engine.application = 'example', 'Careers', 'app1'
+    engine.bridge = SimpleNamespace(page=QuestionnairePage(), stop=AsyncMock())
     run = ApplicationRun(job_url=URL, mode='request', status='running', stage='Workday API: primary questions')
-    engine.run_id = run.id
+    engine.draft = Draft(run.id, run.job_url, 'example', 'Careers', 'app1')
     return engine, run
 
 
@@ -223,7 +224,7 @@ async def test_missing_answer_replaces_previous_verification(store):
 
 
 async def test_omitting_text_preserves_an_existing_required_upload(store):
-    from core.automation.request_engine import UPLOAD
+    from core.automation.sites.workday_api import UPLOAD
     engine, run = questionnaire_engine(store)
     engine.page.questions = [PASS, {'id': 'upload', 'body': 'Supporting document', 'type': {'id': UPLOAD}}]
     engine.page.required = ['upload']
@@ -307,7 +308,7 @@ async def test_request_mode_continues_from_api_to_browser_review_and_authorized_
     run.approved_review = review_values(run)
     await engine.resume(run, profile_for('workday'), engine.bridge)
     assert run.status == 'ready_for_review', run.interventions
-    assert run.submission_attempted and run.submission_confirmed
+    assert run.submission_attempted and run.submitted_via == 'bot'
     await engine.resume(run, profile_for('workday'), engine.bridge)
     assert await page.evaluate('window.submissions') == 1
     assert len(tenant.posts) == 1
@@ -360,10 +361,10 @@ async def test_empty_validation_list_still_requires_successful_readback(store):
 
 
 async def test_request_mode_asks_the_ai_before_asking_you(store, monkeypatch):
-    import core.automation.engine as engine_module
+    import core.automation.ai_fill as ai_fill_module
     store.put('ai_provider', 'compatible')
     store.put('compatible_model', 'qwen3:8b')
-    monkeypatch.setattr(engine_module, 'autofill', lambda cfg, questions, saved, profile, current=None: {questions[0].label: ('value', 'Student Pass')})
+    monkeypatch.setattr(ai_fill_module, 'autofill', lambda cfg, questions, saved, profile, current=None: {questions[0].label: ('value', 'Student Pass')})
     engine, run = questionnaire_engine(store)
     assert await engine.questionnaire(run, profile_for('workday'), 'qn1', 'primary')
     [field] = run.fields.values()

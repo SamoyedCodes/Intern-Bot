@@ -97,7 +97,7 @@ async def test_a_taught_recipe_fills_custom_controls_and_confirms_its_own_receip
     assert not await page.evaluate("Boolean(window.submissions)")  # "Finish" counts as Submit only through the recipe, and only after approval.
     run.approved_review = review_values(run)
     run = await ApplicationEngine(store).start(run, profile(), ExtensionBridge(page, run.id))
-    assert run.submission_confirmed, run.interventions
+    assert run.submitted_via == 'bot', run.interventions
     assert await page.evaluate("window.submissions") == 1
 
 

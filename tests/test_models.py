@@ -40,6 +40,8 @@ def test_canonical_url_rejects_plain_http_credentials_and_custom_ports(url):
 @pytest.mark.parametrize('first, second', [
     ('https://a.wd1.myworkdayjobs.com/en-US/job/Intern_R123', 'https://a.wd1.myworkdayjobs.com/job/Different_R123'),
     ('https://jobs.example.test/123', 'https://jobs.example.test/123?utm_source=mail&ref=feed'),
+    ('https://a.wd1.myworkdayjobs.com/en-US/job/Intern_R123', 'https://a.wd1.myworkdayjobs.com/en-US/job/Intern_R123/apply/applyManually'),
+    ('https://jobs.lever.co/example/7f1c', 'https://jobs.lever.co/example/7f1c/apply'),
 ])
 def test_job_identity_ignores_slugs_locales_and_tracking(first, second):
     assert job_identity(first) == job_identity(second)
@@ -78,6 +80,10 @@ def test_job_identity_keeps_the_job_selecting_query(first, second):
     ('https://nus-talentconnect.app.kinobi.asia/jobs/1795745948358-data-intern-acme-sg', 'NUS TalentConnect'),
     ('https://nus-talentconnect.app.kinobi.asia/jobs?employment_types=internship', ''),  # The board.
     ('https://nus-talentconnect.app.kinobi.asia/nus-talentconnect', ''),  # Its home and sign-in page.
+    ('https://cliffordcapital.darwinbox.com/ms/candidatev2/main/careers/jobDetails/a6b191bcb9b3dd?job_portal_name=a6964a47799a4b', 'Darwinbox'),
+    ('https://cliffordcapital.darwinbox.com/ms/candidatev2/main/applications/a6b191bcb9b3dd?title=Intern', 'Darwinbox'),
+    ('https://cliffordcapital.darwinbox.com/ms/candidatev2/main/auth/login', ''),  # The account flow signs in here; the adapter stays out.
+    ('https://cliffordcapital.darwinbox.com.evil.test/ms/candidatev2/main/applications/a6b191bcb9b3dd', ''),
     ('https://careers.example.test/job/1', ''),
     ('https://boards.greenhouse.io.evil.test/example/jobs/1', ''),
     ('https://jobs.lever.co.evil.test/example/1', ''),
@@ -92,7 +98,26 @@ def test_ats_name_matches_exact_hosts_only(url, name):
     ('https://apply.workable.com/first/j/1', 'https://apply.workable.com/second/j/1'),
     ('https://recruiting.paylocity.com/Recruiting/Jobs/Details/1', 'https://recruiting.paylocity.com/Recruiting/Jobs/Details/2'),
     ('https://jobs.lever.co/example/1', 'https://jobs.lever.co/another-company/2'),
+    ('https://jobs.eu.lever.co/example/1', 'https://jobs.eu.lever.co/another-company/2'),
+    ('https://jobs.smartrecruiters.com/Example/1', 'https://jobs.smartrecruiters.com/Another/2'),
     ('https://form.gov.sg/69a67aa7025e945921ba2b88', 'https://form.gov.sg/000000000000000000000001'),
 ])
 def test_shared_hosts_never_share_an_employer_key_across_tenants(first, second):
     assert employer_key(first) != employer_key(second)
+
+
+def test_runs_saved_with_the_old_submission_flags_load_with_how_they_were_applied_for():
+    from core.automation.models import ApplicationRun
+    url = 'https://jobs.example.test/1'
+    assert [ApplicationRun.model_validate({'job_url': url, flag: True}).submitted_via
+            for flag in ('submission_confirmed', 'submitted_by_user', 'already_applied')] == ['bot', 'you', 'earlier']
+    assert ApplicationRun(job_url=url).submitted_via == '' and not ApplicationRun(job_url=url).is_done
+
+
+def test_an_earlier_application_is_marked_applied_without_a_date():
+    from core.automation.models import ApplicationRun
+    earlier, yours = ApplicationRun(job_url='https://jobs.example.test/1'), ApplicationRun(job_url='https://jobs.example.test/2')
+    earlier.mark_applied('earlier')
+    yours.mark_applied('you')
+    assert earlier.is_done and earlier.pipeline == 'applied' and not earlier.submitted_at
+    assert yours.is_done and yours.submitted_at

@@ -56,7 +56,7 @@ HANDOFF_SITES = {'sap-successfactors', 'jazzhr', 'freshteam', 'pinpoint'}
 
 
 async def scan(bridge):
-    return [FormField(**f) for f in (await bridge.command('scan'))['fields']]
+    return (await bridge.command('scan')).fields
 
 
 @pytest.mark.parametrize('site', URLS)
@@ -71,21 +71,21 @@ async def test_every_adapter_fills_its_fields_and_continues_only_on_command(cont
     bridge, engine, run, profile, _ = await prepare(page, store, site)
     await bridge.command('start')
     snapshot = await engine.wait_for_section(run, profile)
-    assert snapshot and snapshot['status'] != 'in-progress' and not snapshot['problems'], (site, snapshot)
+    assert snapshot and snapshot.status != 'in-progress' and not snapshot.problems, (site, snapshot)
     assert not errors
     fields = await scan(bridge)
     assert len(fields) == 3, (site, fields)
     for field in fields:
         assert field.value == resolve(field, profile, run, []).value, (site, field)
     # No continuation or submission path executes without a desktop action command.
-    assert bool(snapshot['actions']) == (site not in HANDOFF_SITES), (site, snapshot)
+    assert bool(snapshot.actions) == (site not in HANDOFF_SITES), (site, snapshot)
     assert not await page.evaluate('Boolean(window.submitted || window.advanced || window.navigationClicks)')
     await bridge.stop()
     await asyncio.sleep(.4)  # Deliberate: a stopped adapter must not write afterwards.
     assert [(f.key, f.value) for f in await scan(bridge)] == [(f.key, f.value) for f in fields]
-    if snapshot['actions']:
+    if snapshot.actions:
         with pytest.raises(Exception, match='(?i)failed'):
-            await bridge.command('action', {'id': snapshot['actions'][0]['id']})
+            await bridge.command('action', {'id': snapshot.actions[0].id})
     assert await page.evaluate('window.navigationClicks') == 0
 
 
@@ -95,7 +95,7 @@ async def test_every_adapter_reports_validation_unknowns_and_keeps_user_values(c
     bridge, engine, run, profile, config = await prepare(page, store, site)
     await bridge.command('start')
     snapshot = await engine.wait_for_section(run, profile)
-    assert snapshot and not snapshot['problems'], (site, snapshot)
+    assert snapshot and not snapshot.problems, (site, snapshot)
     assert engine.verify(run, profile, await scan(bridge), config)
     await bridge.stop()
     # Application-supplied validation invalidates previously correct evidence.
@@ -148,7 +148,7 @@ async def test_no_adapter_contacts_its_vendor_from_pages_or_the_extension_worker
         bridge, engine, run, profile, _ = await prepare(page, store, site)
         await bridge.command('start')
         snapshot = await engine.wait_for_section(run, profile)
-        assert snapshot and not snapshot['problems'], (site, snapshot)
+        assert snapshot and not snapshot.problems, (site, snapshot)
         await bridge.stop()
         await page.close()
     await session.detach()
@@ -322,6 +322,29 @@ async def test_formsg_reads_spaced_mobiles_dates_repeated_questions_and_renumber
     assert not await page.evaluate('Boolean(window.submitted)')
 
 
+# FormSG's radio questions may carry no required attribute (MAS's consent, a single "I agree"); it labels the ones you may skip "(optional)".
+FORMSG_AGREEMENT = '''<form>
+<div role="group"><label id="a-label" for="a"><div><span>1.</span>I hereby give my consent to the MAS</div></label>
+  <div aria-label="1. I hereby give my consent to the MAS" role="radiogroup"><label><input type="radio" name="a.value" value="I agree"><span>I agree</span></label></div></div>
+<div role="group"><label id="o-label" for="o"><div><span>2.</span>Keep me updated<span>(optional)</span></div></label>
+  <div aria-label="2. Keep me updated (optional)" role="radiogroup"><label><input type="radio" name="o.value" value="Yes"><span>Yes</span></label></div></div>
+<button type="button" onclick="window.submitted=true"><span><span>End of form.</span>Submit now</span></button>
+</form>'''
+
+
+async def test_formsg_asks_a_radio_question_unless_it_is_optional(context, store):
+    page = await open_fixture(context, 'formsg', FORMSG_AGREEMENT)
+    run = ApplicationRun(job_url=page.url, auto_advance=False)
+    run = await ApplicationEngine(store).start(run, profile_for('formsg'), ExtensionBridge(page, run.id))
+    [asked] = [i for i in run.interventions if i.question]
+    assert 'consent' in asked.question and asked.required and asked.options == ['I agree']
+    store.save_answer(ApprovedAnswer(question=asked.question, value='I agree', scope_key=run.id))
+    run = await ApplicationEngine(store).start(run, profile_for('formsg'), ExtensionBridge(page, run.id))
+    assert run.status == 'ready_for_review', run.interventions
+    assert [await page.locator(f'input[name="{n}.value"]').is_checked() for n in 'ao'] == [True, False]
+    assert not await page.evaluate('Boolean(window.submitted)')
+
+
 # Eightfold as Micron's careers site renders it: calling codes as "🇸🇬 (+65) Singapore", and radios whose group names no label.
 # Eightfold as Micron's and PayPal's careers sites render it: calling codes as "🇸🇬 (+65) Singapore", radios whose group names no label,
 # and a résumé that waits behind a consent dialog (kept hidden in the page until a file is picked), then is read and rewrites the form.
@@ -425,7 +448,7 @@ async def test_a_saved_recipe_does_not_compete_with_an_adapter_in_another_frame(
     await page.wait_for_function("document.querySelector('iframe').contentDocument?.querySelector('form')")
     recipe = Recipe(host='careers.example.test', origin='taught', approved=True)
     found = await ExtensionBridge(page, 'run').discover([recipe.model_dump()])
-    assert [m['adapter']['id'] for m in found['matches']] == ['eightfold-pcs']
+    assert [m.adapter.id for m in found.matches] == ['eightfold-pcs']
 
 
 # ByteDance's form as seen live: "formily" items whose labels are not tied to their controls, dropdowns that list their options in a
