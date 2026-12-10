@@ -124,7 +124,7 @@ def employer_key(url: str) -> str:
     return site_key(url)
 
 
-def canonical_url(url: str, *, supported_only=True) -> str:
+def canonical_url(url: str) -> str:
     p = urlsplit(url)
     if p.scheme != "https" or not p.hostname or p.username or p.password or p.port not in (None, 443):
         raise ValueError("Use an HTTPS job URL without embedded credentials or a custom port.")

@@ -11,12 +11,12 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from core.automation.assistant import generate_text
 from core.automation.models import ApplicantProfile, canonical_url, job_identity, normalized
 from core.automation.privacy import redact
-from core.scout_sources import DEFAULT_SOURCES, EXCLUDED, NOT_EMPLOYER, PublicReader, discover, employment_link
+from core.scout_sources import DEFAULT_SOURCES, EXCLUDED, NOT_EMPLOYER, PublicReader, discover, employment_link, feed_board
 
 SG = ZoneInfo("Asia/Singapore")
 DEFAULT_BRIEF = ("Singapore Citizen, Year 2 undergraduate, double major Data Science + Economics. "
@@ -50,6 +50,58 @@ class Assessment(BaseModel):
     reason: str = Field(default="", max_length=1800)
     official_url: str = ""
     evidence: dict[str, Evidence] = Field(default_factory=dict)
+
+
+class SourceCheck(BaseModel):
+    name: str
+    url: str
+    status: str  # "Opened", or why it couldn't be read
+
+
+class ScanReport(BaseModel):
+    """One scan's record, saved as it goes, so a scan that was interrupted still shows what it reached."""
+    id: str = Field(default_factory=lambda: str(uuid4()))
+    profile_name: str
+    started_at: str
+    finished_at: str = ""
+    mode: str = ""  # ScoutSettings.mode: what the scan looked for
+    search: str = "Direct sources"  # where it looked beyond them
+    status: str = "running"  # then complete, partial, cancelled or failed
+    checked: int = 0
+    search_requests: int = 0
+    seen_ids: list[str] = []  # every opportunity it verified as open
+    new_ids: list[str] = []  # those first seen in this scan
+    issues: list[str] = []
+    sources: list[SourceCheck] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def older(cls, data):
+        # Older reports recorded only new ids; their "mode" said where they looked.
+        if isinstance(data, dict) and "seen_ids" not in data:
+            data = {**data, "seen_ids": data.get("new_ids", [])}
+        if isinstance(data, dict) and "search" not in data and str(data.get("mode", "")).startswith("Direct sources"):
+            data = {**data, "search": data["mode"], "mode": ""}
+        return data
+
+
+class Candidates(list):
+    """The links a scan will verify, in the order found: one per job, never an excluded or non-employer page."""
+
+    def __init__(self):
+        super().__init__()
+        self.identities = set()
+
+    def add(self, url):
+        try:
+            # In-page anchors (#main-content) re-queue the same page; hash routes (#/job/1) stay distinct.
+            url = re.sub(r"#[^/]*$", "", canonical_url(url))
+            identity = job_identity(url)
+            if identity not in self.identities and not EXCLUDED.search(url) and not NOT_EMPLOYER.search(url):
+                self.identities.add(identity)
+                self.append(url)
+        except (ValueError, TypeError):
+            pass
 
 
 class Opportunity(BaseModel):
@@ -140,7 +192,7 @@ def source_rows(settings):
         url = url.strip() if separator else name.strip()
         # "www.mas.gov.sg/careers" means HTTPS; an explicit http:// is still refused.
         url = url if "://" in url else "https://" + url
-        rows.append((name.strip() if separator else urlsplit(url).hostname, canonical_url(url, supported_only=False)))
+        rows.append((name.strip() if separator else urlsplit(url).hostname, canonical_url(url)))
     if len(rows) > 60:
         raise ValueError("Use at most 60 priority sources.")
     return rows
@@ -203,7 +255,7 @@ def verified_opportunity(assessment, url, text, profile_name, profile, settings,
         kind=assessment.kind, reason=assessment.reason, evidence=evidence,
         published=evidence["published"].value, deadline=evidence["deadline"].value,
         freshness=posting_freshness(published, at), first_seen=at.isoformat(), verified_at=at.isoformat(),
-        description=text.split("\nOfficial board feed ")[0][:20000])
+        description=text.split("\nOfficial board feed record\n")[0][:20000])
 
 
 def sort_key(item, at):
@@ -223,167 +275,149 @@ class Scout:
         self.reader, self.search, self.assess = reader or PublicReader(), search or discover, assess or generate_text
 
     def scan(self, profile_name, profile, settings, at=None):
+        """Read the sources, search the web where a key allows, then verify up to 40 candidate postings with the AI."""
         at = at or datetime.now(SG)
         sources = source_rows(settings)
-        context = search_context(settings, profile)
-        report = {"id": str(uuid4()), "profile_name": profile_name, "started_at": at.isoformat(), "new_ids": [], "seen_ids": [],
-                  "checked": 0, "search_requests": 0, "issues": [], "sources": [], "mode": "Direct sources", "status": "running"}
+        report = ScanReport(profile_name=profile_name, started_at=at.isoformat(), mode=settings.mode)
         self.store.save_scout_report(report)
-        candidates, identities, feed_seen = [], set(), set()
-        metadata = {}
-
-        def add(url):
-            try:
-                # In-page anchors (#main-content) re-queue the same page; hash routes (#/job/1) stay distinct.
-                url = re.sub(r"#[^/]*$", "", canonical_url(url, supported_only=False))
-                identity = job_identity(url)
-                if identity not in identities and not EXCLUDED.search(url) and not NOT_EMPLOYER.search(url):
-                    identities.add(identity)
-                    candidates.append(url)
-            except (ValueError, TypeError):
-                pass
-
-        def read_feed(url):
-            if url in feed_seen:
-                return
-            feed_seen.add(url)
-            final, body, _ = self.reader.read(url)
-            data = json.loads(body)
-            jobs = data.get("jobs", []) if isinstance(data, dict) else data
-            for job in jobs:
-                link = job.get("absolute_url") or job.get("hostedUrl")
-                if link:
-                    add(link)
-                    # Lever dates are epoch milliseconds, which no quote can prove; lead with a readable date so truncation keeps it.
-                    if isinstance(job.get("createdAt"), int):
-                        job = {"createdAt_date": datetime.fromtimestamp(job["createdAt"] / 1000, SG).isoformat(timespec="minutes"), **job}
-                    metadata[job_identity(link)] = "\nOfficial board feed " + final + "\n" + json.dumps(job, ensure_ascii=False)[:10000]
-
+        candidates = Candidates()
         try:
-            for name, url in sources:
-                if self.stop.is_set():
-                    break
-                self.progress("Checking " + name)
-                try:
-                    final, text, links = self.reader.read(url, listing=True)
-                    if urlsplit(final).hostname in {"api.lever.co", "api.eu.lever.co", "boards-api.greenhouse.io"}:
-                        read_feed(final)
-                    elif (re.search(r"intern(?!et|ation|al)|/jobs?/[^/]+", urlsplit(final).path, re.I) or 'JobPosting' in text
-                          or (not any(employment_link(link) for link in links) and re.search(r"\binternship\b|\bvacanc", text, re.I))):
-                        add(final)
+            self.read_sources(sources, candidates, report)
+            self.search_web(sources, settings, profile, candidates, report)
+            self.rank(candidates)
+            self.verify(candidates, profile_name, profile, settings, at, report)
+            report.status = "cancelled" if self.stop.is_set() else ("partial" if report.issues else "complete")
+        except Exception:
+            report.status = "failed"
+            report.issues.append("The scan stopped unexpectedly. Saved results are available; try Scan now again.")
+        finally:
+            self.finish(report)
+        return report
+
+    def read_sources(self, sources, candidates, report):
+        """Each watched source's posting links, and every posting on a board with a public feed that one of them links to."""
+        boards = set()
+        for name, url in sources:
+            if self.stop.is_set():
+                break
+            self.progress("Checking " + name)
+            try:
+                final, text, links = self.reader.read(url, listing=True)
+                if (re.search(r"intern(?!et|ation|al)|/jobs?/[^/]+", urlsplit(final).path, re.I) or 'JobPosting' in text
+                      or (not any(employment_link(link) for link in links) and re.search(r"\binternship\b|\bvacanc", text, re.I))):
+                    candidates.add(final)
+                for link in links:
+                    if employment_link(link):
+                        candidates.add(link)
+                # A posting on a board with a public feed (Lever, Greenhouse) brings the employer's complete listing.
+                for board in dict.fromkeys(filter(None, map(feed_board, links))):
+                    if board not in boards and board != final:
+                        boards.add(board)
+                        try:
+                            for link in self.reader.read(board, listing=True)[2]:
+                                candidates.add(link)
+                        except Exception:
+                            pass  # The postings linked here are still checked one by one.
+                report.sources.append(SourceCheck(name=name, url=url, status="Opened"))
+            except Exception:
+                report.sources.append(SourceCheck(name=name, url=url, status="Unavailable or requires sign-in"))
+                report.issues.append(f"{name}: public source could not be checked.")
+
+    def search_web(self, sources, settings, profile, candidates, report):
+        """Up to six web searches, five over the watchlist and one beyond it, when Brave Search or the provider's own search is there."""
+        if not (self.brave_key or self.cfg["provider"] in {"openai", "anthropic"}):
+            report.issues.append("Broad web search is off. Add an optional Brave Search key for this provider.")
+            return
+        report.search += " + " + ("Brave Search" if self.brave_key else self.cfg["name"] + " web search")
+        groups = [sources[i::5] for i in range(5) if sources[i::5]] + [[]]
+        wanted = {"internships": "internships", "jobs": "student-eligible jobs", "both": "internships and student-eligible jobs"}[settings.mode]
+        for group in groups:
+            if self.stop.is_set():
+                continue
+            target = ", ".join(n for n, _ in group) if group else "other Singapore employers beyond the priority watchlist"
+            query = (f"Find currently open {wanted} at {target}. " + redact(settings.brief, profile)
+                     + " Prioritise postings published or updated in the past 48 hours. Return official posting sources.")
+            report.search_requests += 1
+            self.progress(f"Discovering postings ({report.search_requests}/6)")
+            try:
+                for url in self.search(self.cfg, query, self.brave_key):
+                    candidates.add(url)
+            except ValueError as exc:
+                report.issues.append(str(exc))
+                break
+
+    def rank(self, candidates):
+        """Concrete job links first (including every posting an official board feed lists, whatever its URL shape); general career
+        landing pages stay discoverable but can't crowd them out. Hosts take turns within each tier, so one large board can't use up
+        the 40 checks."""
+        def general(u):
+            return not self.reader.listed(u) and not re.search(r"/jobs?/[^?]+|/postings/|/intern(?!et|ation|al)[^/?]*|/position/", u, re.I)
+        counts, positions = {}, {}
+        for url in candidates:
+            key = (general(url), urlsplit(url).hostname)
+            positions[url] = counts.get(key, 0)
+            counts[key] = positions[url] + 1
+        candidates.sort(key=lambda url: (general(url), positions[url]))
+
+    def verify(self, candidates, profile_name, profile, settings, at, report):
+        """Read each candidate and have the AI judge it; an open, eligible posting is saved as an opportunity. A page that links to
+        postings adds them to the candidates as it goes."""
+        context = search_context(settings, profile)
+        fetched = set()
+        index = 0
+        while index < len(candidates) and report.checked < 40 and not self.stop.is_set():
+            url = candidates[index]
+            index += 1
+            report.checked += 1
+            self.progress(f"Verifying posting {report.checked}/40")
+            try:
+                final, text, links = self.reader.read(url)
+                identity = job_identity(final)
+                if identity in fetched or NOT_EMPLOYER.search(final):
+                    continue
+                fetched.add(identity)
+                payload_data = {"search": context, "today": at.isoformat(), "url": final, "page": text,
+                                "links": [u for u in links[:30] if len(u) <= 500]}
+                payload = json.dumps(payload_data, ensure_ascii=False)
+                if len(payload) > 60000:
+                    payload_data["page"] = text[:max(0, 54000 - len(payload) + len(text))]
+                    payload = json.dumps(payload_data, ensure_ascii=False)
+                assessment = json_reply(self.assess(self.cfg, "scout", payload))
+                self.store.record_event("scout", "scout_ai", "assessment", self.cfg["provider"])
+                if not assessment.is_publisher and assessment.official_url in links:
+                    candidates.add(assessment.official_url)
+                if assessment.kind == "other" or not assessment.is_posting:
                     for link in links:
                         if employment_link(link):
-                            add(link)
-                    # Public ATS APIs expose the employer's complete listing without an application account.
-                    for link in links:
-                        parts = urlsplit(link)
-                        if parts.hostname in {"jobs.lever.co", "jobs.eu.lever.co"} and parts.path.strip("/"):
-                            tenant = parts.path.strip("/").split("/")[0]
-                            api_host = "api.eu.lever.co" if parts.hostname == "jobs.eu.lever.co" else "api.lever.co"
-                            read_feed(f"https://{api_host}/v0/postings/{tenant}?mode=json")
-                        elif parts.hostname in {"boards.greenhouse.io", "job-boards.greenhouse.io"} and parts.path.strip("/"):
-                            tenant = parts.path.strip("/").split("/")[0]
-                            read_feed(f"https://boards-api.greenhouse.io/v1/boards/{tenant}/jobs?content=true")
-                    report["sources"].append({"name": name, "url": url, "status": "Opened"})
-                except Exception:
-                    report["sources"].append({"name": name, "url": url, "status": "Unavailable or requires sign-in"})
-                    report["issues"].append(f"{name}: public source could not be checked.")
-
-            broad = bool(self.brave_key) or self.cfg["provider"] in {"openai", "anthropic"}
-            if broad:
-                report["mode"] += " + " + ("Brave Search" if self.brave_key else self.cfg["name"] + " web search")
-                groups = [sources[i::5] for i in range(5) if sources[i::5]] + [[]]
-                for group in groups:
-                    if self.stop.is_set():
-                        continue
-                    target = ", ".join(n for n, _ in group) if group else "other Singapore employers beyond the priority watchlist"
-                    wanted = {"internships": "internships", "jobs": "student-eligible jobs", "both": "internships and student-eligible jobs"}[settings.mode]
-                    query = (f"Find currently open {wanted} at {target}. " + redact(settings.brief, profile)
-                             + " Prioritise postings published or updated in the past 48 hours. Return official posting sources.")
-                    report["search_requests"] += 1
-                    self.progress(f"Discovering postings ({report['search_requests']}/6)")
-                    try:
-                        for url in self.search(self.cfg, query, self.brave_key):
-                            add(url)
-                    except ValueError as exc:
-                        report["issues"].append(str(exc))
-                        break
-            else:
-                report["issues"].append("Broad web search is off. Add an optional Brave Search key for this provider.")
-
-            # Concrete job links first (including every posting an official board feed lists, whatever its URL shape);
-            # general career landing pages remain discoverable but cannot crowd them out.
-            def general(u):
-                return job_identity(u) not in metadata and not re.search(r"/jobs?/[^?]+|/postings/|/intern(?!et|ation|al)[^/?]*|/position/", u, re.I)
-            # Interleave hosts within each tier so one large board cannot consume the whole candidate budget.
-            counts, positions = {}, {}
-            for url in candidates:
-                key = (general(url), urlsplit(url).hostname)
-                positions[url] = counts.get(key, 0)
-                counts[key] = positions[url] + 1
-            candidates.sort(key=lambda url: (general(url), positions[url]))
-            fetched = set()
-            index = 0
-            while index < len(candidates) and report["checked"] < 40 and not self.stop.is_set():
-                url = candidates[index]
-                index += 1
-                report["checked"] += 1
-                self.progress(f"Verifying posting {report['checked']}/40")
-                try:
-                    final, text, links = self.reader.read(url)
-                    identity = job_identity(final)
-                    if identity in fetched or NOT_EMPLOYER.search(final):
-                        continue
-                    fetched.add(identity)
-                    if urlsplit(final).hostname in {"api.lever.co", "api.eu.lever.co", "boards-api.greenhouse.io"}:
-                        read_feed(final)
-                        continue
-                    text += metadata.get(identity, metadata.get(job_identity(url), ""))
-                    payload_data = {"search": context, "today": at.isoformat(), "url": final, "page": text,
-                                    "links": [u for u in links[:30] if len(u) <= 500]}
-                    payload = json.dumps(payload_data, ensure_ascii=False)
-                    if len(payload) > 60000:
-                        payload_data["page"] = text[:max(0, 54000 - len(payload) + len(text))]
-                        payload = json.dumps(payload_data, ensure_ascii=False)
-                    assessment = json_reply(self.assess(self.cfg, "scout", payload))
-                    self.store.record_event("scout", "scout_ai", "assessment", self.cfg["provider"])
-                    if not assessment.is_publisher and assessment.official_url in links:
-                        add(assessment.official_url)
-                    if assessment.kind == "other" or not assessment.is_posting:
-                        for link in links:
-                            if employment_link(link):
-                                add(link)
-                    opportunity = verified_opportunity(assessment, final, text, profile_name, profile, settings, at)
-                    if opportunity:
-                        report["seen_ids"].append(opportunity.id)
-                        if self.store.save_opportunity(opportunity):
-                            report["new_ids"].append(opportunity.id)
-                    elif assessment.is_publisher and not assessment.is_open:
-                        self.store.close_opportunity(profile_name, hashlib.sha256(identity.encode()).hexdigest())
-                    self.store.save_scout_report(report)
-                except Exception:
-                    report["issues"].append(f"Could not verify {urlsplit(url).hostname}{urlsplit(url).path}.")
-            if index < len(candidates) and report["checked"] == 40:
-                report["issues"].append("The 40-posting limit was reached; more candidates remain.")
-            report["status"] = "cancelled" if self.stop.is_set() else ("partial" if report["issues"] else "complete")
-        except Exception:
-            report["status"] = "failed"
-            report["issues"].append("The scan stopped unexpectedly. Saved results are available; try Scan now again.")
-        finally:
-            try:
-                self.reader.close()
-            except Exception:
-                report["issues"].append("The scouting browser could not close cleanly.")
-                report["status"] = "partial"
-            report["finished_at"] = datetime.now(SG).isoformat()
-            self.store.save_scout_report(report)
-            try:
-                write_log(self.store)
-            except OSError:
-                report["issues"].append("The Markdown log could not be written. Results are saved in the database.")
-                report["status"] = "partial"
+                            candidates.add(link)
+                opportunity = verified_opportunity(assessment, final, text, profile_name, profile, settings, at)
+                if opportunity:
+                    report.seen_ids.append(opportunity.id)
+                    if self.store.save_opportunity(opportunity):
+                        report.new_ids.append(opportunity.id)
+                elif assessment.is_publisher and not assessment.is_open:
+                    self.store.close_opportunity(profile_name, hashlib.sha256(identity.encode()).hexdigest())
                 self.store.save_scout_report(report)
-        return report
+            except Exception:
+                report.issues.append(f"Could not verify {urlsplit(url).hostname}{urlsplit(url).path}.")
+        if index < len(candidates) and report.checked == 40:
+            report.issues.append("The 40-posting limit was reached; more candidates remain.")
+
+    def finish(self, report):
+        """Close the scouting browser, save the report and rewrite the Markdown log; a failure there makes the scan partial."""
+        try:
+            self.reader.close()
+        except Exception:
+            report.issues.append("The scouting browser could not close cleanly.")
+            report.status = "partial"
+        report.finished_at = datetime.now(SG).isoformat()
+        self.store.save_scout_report(report)
+        try:
+            write_log(self.store)
+        except OSError:
+            report.issues.append("The Markdown log could not be written. Results are saved in the database.")
+            report.status = "partial"
+            self.store.save_scout_report(report)
 
 
 def write_log(store):

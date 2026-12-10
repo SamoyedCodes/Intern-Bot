@@ -9,7 +9,7 @@ import pytest
 
 from core.automation.models import ApplicantProfile, ApplicationRun, Education
 from core.scout import (
-    SG, Assessment, Evidence, Scout, ScoutSettings, consent_key, daily_due, deadline_expired,
+    SG, Assessment, Evidence, ScanReport, Scout, ScoutSettings, consent_key, daily_due, deadline_expired,
     json_reply, search_context, sort_key, verified_opportunity, write_log,
 )
 from core.scout_sources import EXCLUDED, PostingHTML, PublicReader, discover, employment_link, public_url
@@ -58,8 +58,8 @@ def test_mixed_public_board_filters_types_graduate_jobs_and_scholarships(store, 
     assert {i.kind for i in items} == expected
     assert all(i.title not in {'Graduate economist', 'Scholarship'} for i in items)
     assert all(not i.evidence['hours'].value for i in items)
-    assert report['status'] == 'complete' and reader.closed
-    assert report['search_requests'] <= 6
+    assert report.status == 'complete' and reader.closed
+    assert report.search_requests <= 6
     assert (store.path.parent / 'opportunities-log.md').exists()
 
 
@@ -85,6 +85,23 @@ class FakeReader:
 
     def close(self):
         self.closed = True
+
+    def listed(self, url):
+        return False
+
+
+def feed_reader(monkeypatch, pages, feeds):
+    """A real PublicReader whose pages and public feeds are fixtures; .reads lists every page it opens."""
+    monkeypatch.setattr('core.scout_sources.public_url', lambda url: url)
+    monkeypatch.setattr('core.scout_sources.public_get', lambda url, limit=0: feeds[url])
+    reader, reads = PublicReader(), []
+    def render(self, url):
+        reads.append(url)
+        return pages[url]
+    monkeypatch.setattr(PublicReader, 'render', render)
+    monkeypatch.setattr(PublicReader, 'close', lambda self: None)
+    reader.reads = reads
+    return reader
 
 
 def test_evidence_must_be_present_and_opening_is_mandatory():
@@ -177,10 +194,10 @@ def test_scan_is_bounded_and_partial_errors_preserve_results(store):
     pages[links[0]] = ValueError('secret request context must not be logged')
     scout = Scout(store, CFG, reader=FakeReader(pages), search=lambda *a: [], assess=lambda *a: assessment().model_dump_json())
     report = scout.scan('Default', PROFILE, ScoutSettings(sources=ROOT), AT)
-    assert report['status'] == 'partial' and report['checked'] == 40
+    assert report.status == 'partial' and report.checked == 40
     assert len(store.opportunities()) == 39
-    assert any('limit' in issue for issue in report['issues'])
-    assert 'secret request' not in json.dumps(store.scout_reports('Default'))
+    assert any('limit' in issue for issue in report.issues)
+    assert 'secret request' not in ''.join(r.model_dump_json() for r in store.scout_reports('Default'))
 
 
 def test_cancelled_scan_closes_reader(store):
@@ -188,7 +205,7 @@ def test_cancelled_scan_closes_reader(store):
     stop.set()
     reader = FakeReader({})
     report = Scout(store, CFG, stop=stop, reader=reader).scan('Default', PROFILE, ScoutSettings(sources=ROOT), AT)
-    assert report['status'] == 'cancelled' and report['checked'] == 0 and reader.closed
+    assert report.status == 'cancelled' and report.checked == 0 and reader.closed
 
 
 def test_search_failure_still_checks_direct_source(store):
@@ -197,15 +214,15 @@ def test_search_failure_still_checks_direct_source(store):
     reader = FakeReader({ROOT: (ROOT, TEXT, [])})
     report = Scout(store, CFG, reader=reader, search=fail, assess=lambda *a: assessment().model_dump_json()).scan(
         'Default', PROFILE, ScoutSettings(sources=ROOT), AT)
-    assert report['status'] == 'partial' and len(store.opportunities()) == 1
+    assert report.status == 'partial' and len(store.opportunities()) == 1
 
 
-def test_official_feed_metadata_is_available_only_after_opening_posting(store):
+def test_official_feed_metadata_is_available_only_after_opening_posting(store, monkeypatch):
     board = 'https://jobs.eu.lever.co/example'
     feed = 'https://api.eu.lever.co/v0/postings/example?mode=json'
     url = board + '/id'
-    reader = FakeReader({ROOT: (ROOT, 'Careers', [board]), feed: (feed, json.dumps([{'hostedUrl': url, 'text': 'Data internship'}]), []),
-                         board: (board, 'Careers', []), url: (url, TEXT, [])})
+    reader = feed_reader(monkeypatch, {ROOT: (ROOT, 'Careers', [board]), url: (url, TEXT, [])},
+                         {feed: json.dumps([{'hostedUrl': url, 'text': 'Data internship'}])})
     payloads = []
     def assess(cfg, mode, payload):
         payloads.append(json.loads(payload))
@@ -301,15 +318,15 @@ def test_scout_application_handoff_queues_matched_profile_and_repeated_click_ope
     monkeypatch.setattr(view.service, 'start', lambda run, profile, credential, **k: started.append(run) or True)
     active = ApplicationRun(job_url='https://employer.test/jobs/busy')
     view.add_task(active)
-    view._active_id = active.id
+    view.queue.active = active.id
     item = opportunity(name='Matched')
     window.prepare_opportunity(item)
     run = view.selected()
     assert run.profile_name == 'Matched' and run.profile_snapshot.first_name == 'Ada'
-    assert run.id in view._queue and not started and window.stack.currentIndex() == 0
+    assert run.id in view.queue.waiting and not started and window.stack.currentIndex() == 0
     window.prepare_opportunity(item)
-    assert view.selected().id == run.id and view._queue == [run.id]
-    view._active_id = None
+    assert view.selected().id == run.id and view.queue.waiting == [run.id]
+    view.queue.active = None
     view._start_next()
     assert started[0].id == run.id and not started[0].approved_review and not started[0].submission_attempted
 
@@ -367,8 +384,8 @@ def test_log_failure_keeps_database_results_and_reports_partial(store, monkeypat
     monkeypatch.setattr('core.scout.write_log', fail)
     report = Scout(store, CFG, reader=FakeReader({ROOT: (ROOT, TEXT, [])}), search=lambda *a: [],
                    assess=lambda *a: assessment().model_dump_json()).scan('Default', PROFILE, ScoutSettings(sources=ROOT), AT)
-    assert report['status'] == 'partial' and len(store.opportunities()) == 1
-    assert 'Markdown log' in report['issues'][-1]
+    assert report.status == 'partial' and len(store.opportunities()) == 1
+    assert 'Markdown log' in report.issues[-1]
 
 
 def test_scout_render_escapes_posting_html_and_keeps_hours_unknown(window):
@@ -424,7 +441,7 @@ def scout_browser(monkeypatch):
 def test_json_feed_is_not_truncated_before_parsing(scout_browser):
     _, _, _, page, response = scout_browser
     payload = json.dumps([{'hostedUrl': 'https://jobs.lever.co/example/id', 'description': 'x' * 35000}]).encode()
-    page.url = 'https://api.lever.co/v0/postings/example?mode=json'
+    page.url = 'https://employer.test/postings.json'  # A JSON page no feed reader covers.
     response.headers = {'content-type': 'application/json; charset=utf-8'}
     response.body.return_value = payload
     _, text, links = PublicReader().read(page.url)
@@ -443,7 +460,7 @@ def test_scout_prepare_button_fills_browser_reaches_review_and_reopens_existing(
     from PySide6.QtWidgets import QApplication
     from core.browser.playwright_mgr import AsyncPlaywrightManager
     import core.automation.service as service_module
-    import gui.views.tasks_view as tasks_module
+    import gui.views.queue_runner as queue_module
 
     url = 'https://boards.greenhouse.io/fixture/jobs/SCOUT_R1'
     fixture = (Path(__file__).parent / 'fixtures/speedyapply/greenhouse.html').read_text().replace('</form>',
@@ -465,7 +482,7 @@ def test_scout_prepare_button_fills_browser_reaches_review_and_reopens_existing(
 
     monkeypatch.setattr(Page, 'goto', intercepted_goto)
     monkeypatch.setattr(service_module, 'AsyncPlaywrightManager', lambda **kwargs: AsyncPlaywrightManager(**{**kwargs, 'headless': True}))
-    monkeypatch.setattr(tasks_module, 'desktop_notification', lambda *a: None)
+    monkeypatch.setattr(queue_module, 'desktop_notification', lambda *a: None)
     item = opportunity(url=url)
     item.deadline = (datetime.now(SG) + timedelta(days=30)).date().isoformat()  # Scout greys out Prepare once the real date passes it
     item.profile_snapshot = ApplicantProfile(first_name='Ada', last_name='Example', email='ada@example.test')
@@ -480,10 +497,10 @@ def test_scout_prepare_button_fills_browser_reaches_review_and_reopens_existing(
     QTest.mouseClick(scout_view.prepare_btn, Qt.LeftButton)
     view = window.tasks_view
     deadline = time.monotonic() + 30
-    while (view.service.busy or view._active_id) and time.monotonic() < deadline:
+    while (view.service.busy or view.queue.active) and time.monotonic() < deadline:
         app.processEvents()
         time.sleep(.02)
-    assert not view.service.busy and not view._active_id
+    assert not view.service.busy and not view.queue.active
     assert window.stack.currentIndex() == 0
     assert len(view.tasks) == 1
     run = view.tasks[0]
@@ -493,7 +510,7 @@ def test_scout_prepare_button_fills_browser_reaches_review_and_reopens_existing(
     assert window.store.get_run(run.id).status == 'ready_for_review'
 
     async def inspect_form():
-        page = view.service.sessions[run.id][1].page
+        page = view.service.sessions[run.id].page
         assert await page.locator('#first_name').input_value() == 'Ada'
         assert await page.locator('#last_name').input_value() == 'Example'
         assert await page.locator('#email').input_value() == 'ada@example.test'
@@ -535,7 +552,7 @@ def test_non_employer_hosts_and_client_rendered_boards(store, monkeypatch):
     reader = FakeReader({ROOT: (ROOT, 'Careers', links), links[-1]: (links[-1], TEXT, [])})
     Scout(store, CFG, reader=reader, search=lambda *a: [], assess=lambda *a: assessment().model_dump_json()).scan(
         'Default', PROFILE, ScoutSettings(sources=ROOT), AT)
-    assert [u for u in reader.reads if u != ROOT and 'api.lever.co' not in u] == [links[-1]]
+    assert [u for u in reader.reads if u not in (ROOT, 'https://jobs.lever.co/acme')] == [links[-1]]
     monkeypatch.setattr('core.scout_sources.public_url', lambda url: url)
     monkeypatch.setattr(PublicReader, 'render', lambda self, url: ('rendered', url, []))
     assert PublicReader().read('https://www.careers.gov.sg/join-us/early-careers/')[0] == 'rendered'
@@ -752,13 +769,13 @@ def test_sources_accept_bare_hosts_and_comments_but_refuse_http():
         source_rows(ScoutSettings(sources='http://employer.test/jobs'))
 
 
-def test_lever_epoch_date_is_readable_even_when_the_feed_entry_is_truncated(store):
+def test_lever_epoch_date_is_readable_even_when_the_feed_entry_is_truncated(store, monkeypatch):
     board = 'https://jobs.eu.lever.co/example'
     feed = 'https://api.eu.lever.co/v0/postings/example?mode=json'
     url = board + '/id'
     job = {'hostedUrl': url, 'text': 'Data internship', 'descriptionPlain': 'x' * 20000,
            'createdAt': int(datetime(2026, 11, 8, 9, 30, tzinfo=SG).timestamp() * 1000)}
-    reader = FakeReader({ROOT: (ROOT, 'Careers', [board]), feed: (feed, json.dumps([job]), []), board: (board, 'Careers', []), url: (url, TEXT, [])})
+    reader = feed_reader(monkeypatch, {ROOT: (ROOT, 'Careers', [board]), url: (url, TEXT, [])}, {feed: json.dumps([job])})
     pages = []
     Scout(store, CFG, reader=reader, search=lambda *a: [], assess=lambda c, m, p: pages.append(json.loads(p)) or assessment().model_dump_json()).scan(
         'Default', PROFILE, ScoutSettings(sources=ROOT), AT)
@@ -773,7 +790,7 @@ def test_latest_scan_keeps_still_open_finds_and_marks_first_sightings(window, mo
     for _ in range(2):
         report = Scout(store, CFG, reader=FakeReader({ROOT: (ROOT, 'Careers', [page]), page: (page, TEXT, [])}), search=lambda *a: [],
                        assess=lambda *a: assessment().model_dump_json()).scan('Default', PROFILE, ScoutSettings(sources=ROOT), AT)
-    assert report['new_ids'] == [] and len(report['seen_ids']) == 1
+    assert report.new_ids == [] and len(report.seen_ids) == 1
     view = window.scout_view
     view.history.setCurrentIndex(0)
     view.render()
@@ -802,7 +819,7 @@ def test_scout_rechecks_deadlines_and_keeps_report_state_in_the_right_profile(wi
     monkeypatch.setattr('gui.views.scout_view.datetime', SimpleNamespace(now=lambda _: at))
     item = opportunity()
     window.store.save_opportunity(item)
-    window.store.save_scout_report(dict(id='fixture', profile_name='Default', mode='internships', status='complete',
+    window.store.save_scout_report(ScanReport(id='fixture', profile_name='Default', mode='internships', status='complete',
         checked=1, started_at=AT.isoformat(), seen_ids=[item.id], new_ids=[], issues=['Coverage note']))
     view = window.scout_view
     view.render()
@@ -853,15 +870,20 @@ def test_claude_search_falls_back_to_basic_tool_for_older_models(monkeypatch):
 
 
 
-def test_feed_postings_are_checked_before_landing_pages_on_many_hosts(store):
+def test_feed_postings_are_checked_before_landing_pages_on_many_hosts(store, monkeypatch):
     board = 'https://jobs.eu.lever.co/example'
     feed = 'https://api.eu.lever.co/v0/postings/example?mode=json'
     postings = [f'{board}/{i}' for i in range(5)]
     landings = [f'https://host{i}.test/careers' for i in range(45)]
-    pages = {ROOT: (ROOT, 'Careers', [board, *landings]), board: (board, 'Careers', []),
-             feed: (feed, json.dumps([{'hostedUrl': u, 'text': 'Data internship'} for u in postings]), []),
-             **{u: (u, TEXT, []) for u in postings + landings}}
-    reader = FakeReader(pages)
+    pages = {ROOT: (ROOT, 'Careers', [board, *landings]), **{u: (u, TEXT, []) for u in postings + landings}}
+    reader = feed_reader(monkeypatch, pages, {feed: json.dumps([{'hostedUrl': u, 'text': 'Data internship'} for u in postings])})
     Scout(store, CFG, reader=reader, search=lambda *a: [], assess=lambda *a: assessment().model_dump_json()).scan(
         'Default', PROFILE, ScoutSettings(sources=ROOT), AT)
     assert all(u in reader.reads for u in postings)
+
+
+def test_older_scan_reports_still_read():
+    """Reports saved before ScanReport recorded only new ids, and their "mode" said where they looked."""
+    old = ScanReport.model_validate({'id': 'old', 'profile_name': 'Default', 'started_at': AT.isoformat(), 'new_ids': ['a'],
+                                     'mode': 'Direct sources + Brave Search', 'sources': [{'name': 'MAS', 'url': 'https://mas.example', 'status': 'Opened'}]})
+    assert (old.seen_ids, old.mode, old.search, old.sources[0].name) == (['a'], '', 'Direct sources + Brave Search', 'MAS')

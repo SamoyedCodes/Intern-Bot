@@ -333,13 +333,13 @@ class ScoutView(QWidget):
         return True
 
     def completed(self, report):
-        count = len(report["new_ids"])
-        text = f"{report['profile_name']}: {count} new {'opportunity' if count == 1 else 'opportunities'}."
-        if not count and report["status"] == "complete":
+        count = len(report.new_ids)
+        text = f"{report.profile_name}: {count} new {'opportunity' if count == 1 else 'opportunities'}."
+        if not count and report.status == "complete":
             text = "No new verified matches."
-        elif report["status"] != "complete":
-            text += " Scan " + report["status"] + "; see coverage."
-        self.notice.notify(text, "success" if report["status"] == "complete" else "warning")
+        elif report.status != "complete":
+            text += " Scan " + report.status + "; see coverage."
+        self.notice.notify(text, "success" if report.status == "complete" else "warning")
         self.settings_btn.setChecked(False)
 
     def show_scan_progress(self, text):
@@ -367,14 +367,14 @@ class ScoutView(QWidget):
         latest = reports[0] if reports else None
         if not self.worker:
             if latest:
-                status = "interrupted · choose Scan now to retry" if latest["status"] == "running" else latest["status"]
-                checked = latest["checked"]
-                mode = self.mode.itemText(self.mode.findData(latest["mode"]))
+                status = "interrupted · choose Scan now to retry" if latest.status == "running" else latest.status
+                checked = latest.checked
+                mode = self.mode.itemText(self.mode.findData(latest.mode))
                 self.status.setText(f"Last scan {status} · {mode} · {checked} {'posting' if checked == 1 else 'postings'} checked · "
-                                    f"{scan_time(latest['started_at'])}")
+                                    f"{scan_time(latest.started_at)}")
             else:
                 self.status.setText("No scans for this profile yet.")
-        coverage = [f"{s['name']}: {s['status']}" for s in latest.get("sources", [])] + latest["issues"] if latest else []
+        coverage = [f"{s.name}: {s.status}" for s in latest.sources] + latest.issues if latest else []
         self.coverage.setPlainText("\n".join(coverage))
         self.coverage.setVisible(bool(coverage))
         items = self.store.opportunities(self.profile_name)
@@ -382,9 +382,9 @@ class ScoutView(QWidget):
         closed = {item.id for item in items if not item.active or deadline_expired(item.deadline, at)}
         if self.history.currentIndex() == 0:
             # Everything this scan verified as open, not only first sightings; older reports only recorded new ids.
-            ids = set(latest.get("seen_ids", latest["new_ids"])) if latest else set()
+            ids = set(latest.seen_ids) if latest else set()
             items = [i for i in items if i.id in ids and i.id not in closed]
-        new = set(latest["new_ids"]) if latest else set()
+        new = set(latest.new_ids) if latest else set()
         groups = {}
         first = current = None
         for item in sorted(items, key=lambda i: (i.id in closed, sort_key(i, at))):

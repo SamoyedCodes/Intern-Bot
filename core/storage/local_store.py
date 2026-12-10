@@ -146,12 +146,14 @@ class LocalStore:
 
     def save_scout_report(self, report):
         with self.connect() as db:
-            db.execute("INSERT OR REPLACE INTO scout_scans VALUES (?,?)", (report["id"], json.dumps(report)))
+            db.execute("INSERT OR REPLACE INTO scout_scans VALUES (?,?)", (report.id, report.model_dump_json()))
 
     def scout_reports(self, profile_name):
+        """This profile's scans, newest first."""
+        from core.scout import ScanReport
         with self.connect() as db:
             rows = db.execute("SELECT payload FROM scout_scans ORDER BY rowid DESC").fetchall()
-        return [r for row in rows if (r := json.loads(row[0]))["profile_name"] == profile_name]
+        return [r for row in rows if (r := ScanReport.model_validate_json(row[0])).profile_name == profile_name]
 
     def get_run(self, run_id):
         with self.connect() as db:

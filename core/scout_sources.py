@@ -10,7 +10,7 @@ from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, unquote
 from urllib.request import Request, build_opener
 
 from core.automation.assistant import NoRedirect
-from core.automation.models import canonical_url
+from core.automation.models import canonical_url, path_tenant
 
 MAX_BYTES = 2_000_000
 JOB_LINK = re.compile(r"intern(?!et|ation|al)|\bjobs?\b|career|vacanc|position|opportunit|requisition", re.I)
@@ -26,8 +26,7 @@ def employment_link(url):
     path = unquote(parts.path)
     if EXCLUDED.search(path) or re.search(r"\.(?:pdf|docx?|xlsx?|png|jpe?g|svg)$", path, re.I):
         return False
-    board = parts.hostname in {"jobs.lever.co", "jobs.eu.lever.co", "boards.greenhouse.io", "job-boards.greenhouse.io"}
-    return (board and bool(path.strip("/"))) or bool(JOB_LINK.search(path + "?" + parts.query))
+    return bool(path_tenant(url)) or bool(JOB_LINK.search(path + "?" + parts.query))
 
 
 DEFAULT_SOURCES = """SG Growth Capital (EDBI and SEEDS) | https://jobs.eu.lever.co/sggc
@@ -53,7 +52,7 @@ SMU | https://careerservices.smu.edu.sg/"""
 
 
 def public_url(url):
-    url = canonical_url(url.strip(), supported_only=False)
+    url = canonical_url(url.strip())
     host = urlsplit(url).hostname
     if host == "localhost" or host.endswith((".local", ".localhost")):
         raise ValueError("Scout reads public HTTPS pages only.")
@@ -304,16 +303,36 @@ def monee_job(match):
     return monee_records([json.loads(public_get(f"{MONEE_API}/job/?{urlencode({'job_id': match['id'], 'search_channel': 2})}"))["data"]])
 
 
+def lever_board(match):
+    """A Lever board's postings from its public API. Its epoch-millisecond dates, which no quote can prove, are written out first,
+    so they survive a truncated record."""
+    api = "api.eu.lever.co" if match["eu"] else "api.lever.co"
+    sg = timezone(timedelta(hours=8))
+    return [(job["hostedUrl"], {"createdAt_date": datetime.fromtimestamp(job["createdAt"] / 1000, sg).isoformat(timespec="minutes"), **job}
+             if isinstance(job.get("createdAt"), int) else job)
+            for job in json.loads(public_get(f"https://{api}/v0/postings/{match['tenant']}?mode=json")) if job.get("hostedUrl")]
+
+
+def greenhouse_board(match):
+    data = json.loads(public_get(f"https://boards-api.greenhouse.io/v1/boards/{match['tenant']}/jobs?content=true"))
+    return [(job["absolute_url"], job) for job in data.get("jobs", []) if job.get("absolute_url")]
+
+
 MONEE_API = "https://ats.workatsea.com/ats/api/v1/user"
 TALENTCONNECT_API = "https://nus-talentconnect.server.kinobi.asia"
-TALENTCONNECT_JOB = re.compile(r"https://nus-talentconnect\.app\.kinobi\.asia/jobs/(?P<id>[\w-]+)/?(?:\?|$)")  # Also read by service.open_job.
+TALENTCONNECT_JOB = re.compile(r"https://nus-talentconnect\.app\.kinobi\.asia/jobs/(?P<id>[\w-]+)/?(?:\?|$)")  # Also read by sites.links.
 ORACLE_BOARD = r"(?P<board>https://(?P<host>[\w-]+\.fa(?:\.[\w-]+)*\.oraclecloud\.com)/hcmUI/CandidateExperience/[\w-]+/sites/(?P<site>[\w-]+))"
 
 # Public data feeds, read instead of rendering a board's pages. Each reader gets a match on the canonical URL and
 # returns (public posting link, job record) pairs: many for a listing, one for a single posting. A None record means
 # the posting is read from its own feed when it is verified.
 # To add a board, write a reader and list its URL pattern here.
+TENANT = r"(?P<tenant>(?!embed/?(?:\?|$))[\w.-]+)/?(?:\?|$)"
 FEEDS = [
+    (re.compile(r"https://jobs(?P<eu>\.eu)?\.lever\.co/" + TENANT), lever_board),
+    (re.compile(r"https://api(?P<eu>\.eu)?\.lever\.co/v0/postings/" + TENANT), lever_board),
+    (re.compile(r"https://(?:job-)?boards\.greenhouse\.io/" + TENANT), greenhouse_board),
+    (re.compile(r"https://boards-api\.greenhouse\.io/v1/boards/(?P<tenant>[\w.-]+)/jobs/?(?:\?|$)"), greenhouse_board),
     (re.compile(r"https://www\.mycareersfuture\.gov\.sg/search(?:\?|$)"), mycareersfuture_search),
     (re.compile(r"https://www\.mycareersfuture\.gov\.sg/job/.*-(?P<uuid>[0-9a-f]{32})(?:\?|$)"), mycareersfuture_job),
     (re.compile(r"https://jobs\.careers\.gov\.sg/(?:\?|$)"), careers_gov_listing),
@@ -324,12 +343,22 @@ FEEDS = [
     (re.compile(r"https://careers\.monee\.com/jobs/?(?:\?|$)"), monee_listing),
     (re.compile(r"https://careers\.monee\.com/job-detail\?(?:[^#]*&)?id=(?P<id>J\d+)(?:&|$)"), monee_job),
 ]
+# Boards whose posting pages render on the server: their feed lists every posting and adds its record (Lever's dates) to the
+# page, which still describes the job, instead of standing in for it.
+PAGE_FEEDS = {lever_board, greenhouse_board}
+
+
+def feed_board(url):
+    """The board a posting link sits on (https://jobs.lever.co/acme for …/acme/1) when a public feed lists it, else ''."""
+    board = f"https://{urlsplit(url).hostname}/{path_tenant(url)}"
+    return board if path_tenant(url) and any(pattern.match(board) for pattern, _ in FEEDS) else ""
 
 
 class PublicReader:
     def __init__(self):
         self.playwright = self.browser = self.context = None
         self.records = {}  # posting link -> record from a feed, so verifying a listed job needs no page load
+        self.evidence = {}  # posting link -> record a PAGE_FEEDS board adds to the posting's own page
 
     def close(self):
         try:
@@ -346,20 +375,28 @@ class PublicReader:
         url = public_url(url)
         if url in self.records:
             return url, "Official board feed\n" + json.dumps(self.records[url], ensure_ascii=False)[:28000], []
+        if url in self.evidence:
+            final, text, links = self.render(url)
+            return final, text + "\nOfficial board feed record\n" + json.dumps(self.evidence[url], ensure_ascii=False)[:10000], links
         for pattern, feed in FEEDS:
             if match := pattern.match(url):
                 try:
                     jobs = feed(match)
                 except Exception:
                     break  # Feed changed or is down: the page itself is still worth a try.
+                kept = self.evidence if feed in PAGE_FEEDS else self.records
                 for link, job in jobs:
                     if job is not None:
-                        self.records[canonical_url(link, supported_only=False)] = job
+                        kept[canonical_url(link)] = job
                 if url in self.records:
                     return self.read(url)
                 links = list(dict.fromkeys(link for link, _ in jobs))
                 return url, f"Official board feed: {len(links)} open postings.", links
         return self.render(url)
+
+    def listed(self, url):
+        """Whether a public feed listed this posting."""
+        return url in self.records or url in self.evidence
 
     def render(self, url):
         from playwright.sync_api import sync_playwright
