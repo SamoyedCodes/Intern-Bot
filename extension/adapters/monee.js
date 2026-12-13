@@ -274,6 +274,9 @@
           );
           if (e.matches('.ant-select-input')) mark(e, 'value', values(e).join(', '));
         }
+        // Submit refuses an unticked Terms box ("Please check that you have read our Terms of Service…"), though no form rule says so.
+        for (const e of document.querySelectorAll('form .ant-checkbox-input'))
+          if (/Terms of Service/.test(text(e.closest('label')))) e.setAttribute('aria-required', 'true');
         const [start, end] = document.querySelectorAll('.ant-picker-range input');
         mark(start, 'label', 'Availability start date');
         mark(end, 'label', 'Availability end date');
