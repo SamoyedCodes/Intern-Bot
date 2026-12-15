@@ -75,8 +75,8 @@
     "id": "avature",
     "name": "Avature",
     "pattern": [
-      "^https://recruitment\\.macquarie\\.com/[a-z]{2}_[A-Z]{2}/[^/]+/(?:JobDetail|Application\\w*|Success)\\?"
+      "^https://(?:recruitment\\.macquarie\\.com|jobs\\.siemens\\.com)/[a-z]{2}_[A-Z]{2}/[^/]+/(?:JobDetail|Application\\w*|ContinueApplication|Register|Success)[/?]"
     ],
-    "receipt": "You have successfully applied to:"
+    "receipt": ["You have successfully applied to:", "Thank you for applying for"]
   }
 ]

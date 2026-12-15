@@ -41,7 +41,8 @@
             e.matches('[data-automation-id=signInSubmitButton],[data-automation-id=createAccountSubmitButton]') ||
             /^(sign in|log in|login|create (an? )?(account|profile)|register|sign up|signup)$/i.test(caption(e)),
         );
-    let buttons = named(root);
+    // Avature's Register step (Siemens) ends its profile form in the new account's password boxes and a "Continue >".
+    let buttons = root.matches?.('form.tpt_wizard') ? [...root.querySelectorAll('button[type=submit]')].filter(visible) : named(root);
     // ByteDance keeps Sign in and its agreement box beside the form, not in it, next to a link-styled "Create account" that only
     // switches forms: the nearest box around the form that holds a real button is read (and scanned) as the form.
     if (!buttons.length && root !== document)
@@ -279,10 +280,16 @@
             (auth.policy.symbol && !/[^a-z\d]/i.test(credential.password)))
         )
           throw Error('Password characters do not meet the form rules');
-        if (emails.some(e => e.value && e.value !== credential.username) || passwords.some(e => e.value && e.value !== credential.password))
+        // Avature fills its Register email from the résumé it read; the new account's login replaces it.
+        const prefilled = hooks.accountInSection && auth.page === 'create';
+        if (
+          emails.some(e => e.value && e.value !== credential.username && !prefilled) ||
+          passwords.some(e => e.value && e.value !== credential.password)
+        )
           throw Error('Existing authentication value conflicts with saved credentials');
         for (const [selector, element] of handles) {
-          if (emails.includes(element) || passwords.includes(element)) continue;
+          // The rest of an account form inside a step was filled and verified with that step.
+          if (emails.includes(element) || passwords.includes(element) || hooks.accountInSection) continue;
           const p = policies.get(element);
           if (!p || (p.value == null && !p.omit)) throw Error('Unapproved authentication question');
           if (p.omit) {

@@ -436,6 +436,17 @@ async def test_platform_confirmation_pages_are_recognized(context, site, page_te
     assert not await receipt_shown(form, form.url)
 
 
+async def test_avature_receipts_cover_each_employers_wording(context):
+    from core.automation.engine import receipt_shown
+    for url, line in [('https://jobs.siemens.com/en_US/externaljobs/Success?folderId=527724', 'Thank you for applying for TSP Strategy & Analytics Intern, ASEAN'),
+                      ('https://recruitment.macquarie.com/en_US/careers/Success?jobId=23694', 'You have successfully applied to: Intern')]:
+        page = await open_fixture(context, 'avature', f'<h1>Application success</h1><p>{line}</p>', url=url)
+        assert await receipt_shown(page, page.url)
+    form = await open_fixture(context, 'avature', '<form><h1>Global questions</h1><button>Continue</button></form>',
+                              url='https://jobs.siemens.com/en_US/externaljobs/ContinueApplication?folderId=527724')
+    assert not await receipt_shown(form, form.url)
+
+
 async def test_a_saved_recipe_does_not_compete_with_an_adapter_in_another_frame(context):
     # Micron's form adds a profile view in an iframe after its résumé upload, on a host the user had taught a recipe for.
     from core.automation.recipes import Recipe

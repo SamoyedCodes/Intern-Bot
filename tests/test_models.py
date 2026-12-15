@@ -93,6 +93,12 @@ def test_job_identity_keeps_the_job_selecting_query(first, second):
     ('https://recruitment.macquarie.com/en_US/careers/Success?jobId=23694&record=23694', 'Avature'),  # Its receipt.
     ('https://recruitment.macquarie.com/en_US/careers', ''),  # The job search.
     ('https://recruitment.macquarie.com.evil.test/en_US/careers/JobDetail?jobId=1', ''),
+    ('https://jobs.siemens.com/en_US/externaljobs/JobDetail/527724?source=LinkedIn&sourceType=PREMIUM_POST_SITE', 'Avature'),
+    ('https://jobs.siemens.com/en_US/externaljobs/ApplicationMethods?folderId=527724&source=LinkedIn', 'Avature'),
+    ('https://jobs.siemens.com/en_US/externaljobs/Register?folderId=527724&source=LinkedIn', 'Avature'),  # Profile and new account.
+    ('https://jobs.siemens.com/en_US/externaljobs/ContinueApplication?folderId=527724&source=LinkedIn', 'Avature'),  # A draft reopened.
+    ('https://jobs.siemens.com/en_US/externaljobs/ProfileJobApplications', ''),
+    ('https://jobs.siemens.com/en_US/externaljobs/Login', ''),
     ('https://careers.example.test/job/1', ''),
     ('https://boards.greenhouse.io.evil.test/example/jobs/1', ''),
     ('https://jobs.lever.co.evil.test/example/1', ''),

@@ -21,6 +21,8 @@
       openLinks: ['applyManually', 'continueButton', 'adventureButton'],
     },
     account: {signIn: true},
+    // accountInSection: its Create Account boxes end an application step the engine has already filled and verified (Avature's Register).
+    avature: {signIn: true, accountInSection: true, alignRows: true},
   };
   // Site recipes the desktop passes in (extension/adapters/recipe.js), used only where no other adapter matches.
   const recipeAdapters = (R, recipes) => (recipes || []).map(recipe => globalThis.internRecipeAdapter(R, recipe));
@@ -315,11 +317,12 @@
       void leaveDates();
     }
     function classify(e) {
-      // A recipe's button hint may raise a click to a submission, but lower one to Next only when you were seen doing that.
-      const hint = config.recipe && e.getAttribute('data-intern-action');
+      // A recipe's or site adapter's button hint may raise a click to a submission; a recipe lowers one to Next only when you were
+      // seen doing that.
+      const hint = e.getAttribute('data-intern-action');
       if (hint === 'submit') return 'submit';
       const natural = siteClassify(e);
-      return hint === 'next' && (natural !== 'submit' || config.recipe.origin === 'taught') ? 'next' : natural;
+      return config.recipe && hint === 'next' && (natural !== 'submit' || config.recipe.origin === 'taught') ? 'next' : natural;
     }
     function siteClassify(e) {
       const text = normalize(e.innerText || e.value || e.getAttribute('aria-label'));
@@ -327,7 +330,8 @@
       if (/submit|send application|apply now|finish application/.test(text) || text === 'apply' || /submit|btn-submit/.test(id))
         return 'submit';
       if (
-        /^(next|continue|save and continue|save & continue|apply manually|start application)$/.test(text) ||
+        // Siemens' Avature says "Continue >".
+        /^(next|continue|save and continue|save & continue|apply manually|start application)\s*[>›»→]?$/.test(text) ||
         /navigation-next|footernext|applymanually|btnnext|footer-next|continue-button|application-next-step|ja_sv_cw_next_footer_btn/.test(
           id,
         ) ||

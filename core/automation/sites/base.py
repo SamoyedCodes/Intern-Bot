@@ -10,6 +10,9 @@ SIGN_IN_STEP = re.compile(r'sign in|create account', re.I)
 class SitePolicy:
     # A password field on its application page is its own sign-in, which the account flow handles.
     password_is_sign_in = False
+    # Its Create Account form ends an application step (Avature's Register on Siemens): the step is filled and verified like any
+    # other, then the account flow puts the login in and presses the step's continuation as the registration.
+    account_in_section = False
     # What to tell you when the site puts its bot check in front of the application.
     check_message = ''
 

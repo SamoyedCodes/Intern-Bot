@@ -52,7 +52,7 @@ ALIASES = {
     "linkedin profile": "linkedin_url", "github url": "github_url",
     "portfolio": "portfolio_url", "personal website": "portfolio_url",
     "mobile phone": "phone", "mobile number": "phone", "phone number (with country code)": "phone", "preferred pronouns": "pronouns",
-    "resume / cv": "resume_path",
+    "resume / cv": "resume_path", "cv / resume": "resume_path",
     "executive summary of your resume": "summary", "summary": "summary",
     "gender": "gender", "race/ethnicity": "race_ethnicity",
     "veteran status": "veteran_status", "disability status": "disability_status",

@@ -1,8 +1,10 @@
-"""Avature (Macquarie's recruitment.macquarie.com): a form of several steps, each saved by its Next."""
+"""Avature (Macquarie's recruitment.macquarie.com, Siemens' jobs.siemens.com): a form of several steps, each saved by its Next."""
 from core.automation.sites.base import SitePolicy
 
 
 class Avature(SitePolicy):
+    account_in_section = True
+
     @staticmethod
     def review_error(evidence, summary, profile, run, answers, account_email=''):
         # Its last step ends in Submit with no summary of the earlier ones, which were each read back and verified on their own page

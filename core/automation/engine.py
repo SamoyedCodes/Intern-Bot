@@ -43,9 +43,13 @@ async def receipt_shown(page, url, recipe=None):
     for receipt in await frames[0].locator('[data-automation-id="applicationSubmitted"],#application_confirmation,.application-confirmation,.ashby-application-form-success-message,.thanks,h1,h2,[role=status]').all():
         if await receipt.is_visible() and normalized(await receipt.inner_text()) in known:
             return True
-    # A hand-written adapter names its confirmation line (registry.json "receipt"), whatever element the site renders it in.
-    line = next((a['receipt'] for a in ADAPTER_REGISTRY if a.get('receipt') and registry_matches(a, frames[0].url)), '')
-    return bool(line) and normalized(line) in normalized(await frames[0].inner_text('body'))
+    # A hand-written adapter names its confirmation line, or one per employer (registry.json "receipt"), whatever element the site
+    # renders it in.
+    lines = next((a['receipt'] for a in ADAPTER_REGISTRY if a.get('receipt') and registry_matches(a, frames[0].url)), [])
+    if not lines:
+        return False
+    body = normalized(await frames[0].inner_text('body'))
+    return any(normalized(line) in body for line in ([lines] if isinstance(lines, str) else lines))
 
 
 CAPTCHA_SEND = "This form ends in a CAPTCHA only you can tick. Tick it and press Submit in Chromium: Intern-Bot marks the application sent when the site confirms it."
@@ -306,7 +310,10 @@ class ApplicationEngine(SignIn, AiFill):
         s.found = await bridge.discover([self.recipe.model_dump()] if self.recipe else [])
         if self.stopped:
             return STOP
-        matches = [a for a in s.found.accounts if a.account.page] or s.found.matches
+        accounts = [a for a in s.found.accounts if a.account.page]
+        if any(a.account.page == 'create' for a in accounts) and any(policy_for(m.adapter.id).account_in_section for m in s.found.matches):
+            accounts = []  # The step's adapter fills it; advance() completes its account form.
+        matches = accounts or s.found.matches
         if not matches and (reopened := await self.reopen(s)):
             return reopened
         if len(matches) != 1:
@@ -543,6 +550,9 @@ class ApplicationEngine(SignIn, AiFill):
         if not actions:
             self.intervene(run, 'Section verified. The adapter did not identify a continuation control; continue in the browser and resume.')
             return STOP
+        if s.policy.account_in_section and (await s.bridge.command('auth_page')).page == 'create':
+            # Its continuation creates the account: the account flow fills the login, saved first, and presses it once.
+            return await self.account_step(run, s.profile, [], s.bridge)
         s.last_advanced_stage = run.stage
         await self.press(s, actions[0])
         await asyncio.sleep(.5)
