@@ -9,15 +9,18 @@ from core.automation.assistant import ai_config, askable, autofill, matchable, p
 from core.automation.fields import FormField
 from core.automation.models import CHOICE_KINDS, ApprovedAnswer, employer_key, normalized, same_choice
 
-HEARD = re.compile(r"\b(?:how|where) did you (?:first )?(?:hear|learn|find out|know|come across|see)\b.{0,30}\b(?:about|of)\b|\bhow did you find (?:us|this)\b", re.I)
+# Also "tell us how you heard about this opportunity" and an Application (Sub) Source question (Avature's, Macquarie's).
+HEARD = re.compile(r"\b(?:how|where) did you (?:first )?(?:hear|learn|find out|know|come across|see)\b.{0,30}\b(?:about|of)\b|\bhow did you find (?:us|this)\b"
+                   r"|\bhow you (?:first )?(?:heard|learned|found out)\b.{0,30}\b(?:about|of)\b|\bapplication (?:sub[- ]?)?source\b", re.I)
 
 
 def heard_option(options):
     """The employer's own careers site or website when listed (true of a posting you opened there), else the first option that asks
     nothing more: no referrer's name, no "please specify", and none of a Workday prompt's category rows."""
-    real = [o for o in options if normalized(o) not in {'', 'select one', 'please select', 'select', '--'} and not re.search(r'^partial list|^all$', o, re.I)]
+    real = [o for o in options if normalized(o) not in {'', 'select one', 'select an option', 'please select', 'select', '--'} and not re.search(r'^partial list|^all$', o, re.I)]
     plain = [o for o in real if not re.search(r'referr|\bothers?\b|specify|agency|recruiter', o, re.I)]
-    return next((o for o in plain if re.search(r'\bcareers?\b|website|company site|corporate site', o, re.I)), (plain or real or [''])[0])
+    # "Macquarie Careers Website", not the "Careers Fair" listed before it.
+    return next((o for o in plain if re.search(r'\bcareers? (?:site|page|portal)\b|website|company site|corporate site', o, re.I)), (plain or real or [''])[0])
 
 
 @dataclass

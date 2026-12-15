@@ -272,7 +272,9 @@ def test_a_how_did_you_hear_question_takes_any_plain_option():
     # Ben's rule for every site: the answer does not matter, so one is picked rather than asked.
     from core.automation.ai_fill import HEARD, heard_option
     assert HEARD.search('How Did You Hear About Us?') and HEARD.search('Where did you first learn about this role?')
+    assert HEARD.search('Please tell us how you heard about this opportunity.') and HEARD.search('Application Sub Source *')
     assert not HEARD.search('Did you hear back from us?')
     assert heard_option(['Select One', 'Employee Referral', 'LinkedIn', 'Scoot Career Site', 'Others']) == 'Scoot Career Site'
     assert heard_option(['Referral', 'Job Fair', 'Others (please specify)']) == 'Job Fair'
+    assert heard_option(['Select an option', 'Alumni Program', 'Careers Fair', 'Macquarie Careers Website']) == 'Macquarie Careers Website'
     assert heard_option(['Job Portals - MyCareersFuture', 'Scoot Career Site']) == 'Scoot Career Site'  # Scoot's: a job portal named "Careers"
