@@ -56,3 +56,6 @@ def test_invalid_login_addresses_are_rejected(email, catchall, fmt):
     with pytest.raises(ValueError):
         login_address(SITE, email, catchall, fmt)
 
+
+def test_login_address_names_the_employer_not_the_sites_purpose():
+    assert login_address('recruitment.macquarie.com', 'me@example.test', 'apps.example.test') == 'macquarie_intern@apps.example.test'
