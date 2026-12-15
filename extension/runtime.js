@@ -159,7 +159,7 @@
         e.matches('[data-automation-id=ariaLiveMessage]') &&
         uploaded &&
         normalize(e.textContent) === normalize(`${uploaded} successfully uploaded`);
-      return visible(e) && e.textContent.trim() && !notice;
+      return helpers.shown(e) && e.textContent.trim() && !notice;
     };
     // A Workday dropdown button shows its choice; its value is the option's internal ID once saved.
     const shownChoice = e => {

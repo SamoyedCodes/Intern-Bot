@@ -54,6 +54,11 @@ globalThis.internShared = (() => {
     // visible: laid out and not hidden. rendered: laid out at all, even under visibility:hidden.
     visible: e => e instanceof Element && !!e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden',
     rendered: e => !!e?.getClientRects().length,
+    // shown: visible and bigger than the 1×1 box screen-reader-only text sits in (Avature keeps "This field is required" in one per field).
+    shown: e => {
+      const box = e instanceof Element && e.getBoundingClientRect();
+      return !!box && (box.width > 1 || box.height > 1) && getComputedStyle(e).visibility !== 'hidden';
+    },
     // The value a framework-controlled input reads back, then the input event its listeners wait for.
     typeText: (e, value) => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, value);
