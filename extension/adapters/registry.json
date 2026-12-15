@@ -70,5 +70,13 @@
       "^https://careers\\.shopee\\.sg/(job-detail/|apply\\?)"
     ],
     "receipt": "Successfully submitted!"
+  },
+  {
+    "id": "avature",
+    "name": "Avature",
+    "pattern": [
+      "^https://recruitment\\.macquarie\\.com/[a-z]{2}_[A-Z]{2}/[^/]+/(?:JobDetail|Application\\w*|Success)\\?"
+    ],
+    "receipt": "You have successfully applied to:"
   }
 ]

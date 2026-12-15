@@ -13,7 +13,8 @@ from core.automation.models import CHECKING_LOGIN, CREATING_ACCOUNT, NEXT, SAVIN
 from core.storage.onepassword import AmbiguousLogins, Login, LoginState
 
 SIGN_IN_HANDOFF = 'Complete employer sign-in or activation in Chromium, then resume. Saved credentials remain in 1Password; an existing authentication attempt will not be repeated.'
-ACTIVATION_HANDOFF = "Check {} for the employer's verification email and open its link, then choose Continue after verification."
+# Avature (Macquarie) emails a six-digit code to type into its sign-in page instead of a link.
+ACTIVATION_HANDOFF = "Check {} for the employer's verification email and open its link (or type its code in Chromium), then choose Continue after verification."
 EMAIL_CODE_HANDOFF = "The sign-up form is filled with the 1Password login, but the employer first emails a code to {}. In Chromium, press Verify beside the email, type the code into its OTP box and press Sign Up, then choose Continue after verification."
 REJECTED_ACCOUNT = "The employer didn't accept the new account. It may already exist: sign in or reset the password in Chromium, save that login under Profile → Employer accounts, then resume."
 
@@ -90,8 +91,12 @@ class SignIn:
             await asyncio.sleep(.25)
             if self.stopped:
                 return False
-            accounts = (await bridge.discover()).accounts
+            found = await bridge.discover()
+            accounts = found.accounts
             if len(accounts) == 1 and (accounts[0].account.page == expected or accounts[0].document != document or accounts[0].account.signed_in):
+                return True
+            # Avature's Create Account is a résumé upload first: an application step, filled like any other, before its account form.
+            if create and not accounts and found.matches:
                 return True
         return False
 

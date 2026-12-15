@@ -376,3 +376,12 @@ async def test_your_nus_sign_in_gets_through_the_run_and_resume_reopens_the_post
     await service._run(run, profile_for('talentconnect'), None)
     assert opened == [True] and page.url == TALENTCONNECT
     assert not journey.permits(NUS_SIGN_IN)  # The posting's run no longer lets forms go to NUS.
+
+
+async def test_avatures_application_link_opens_its_posting():
+    # Signed out, Avature's application link (Macquarie's on LinkedIn) shows the job search; the posting's Apply now leads to sign-in.
+    from core.automation.sites.links import avature_posting
+    form = 'https://recruitment.macquarie.com/en_US/careers/ApplicationFormForCampus?source=LinkedIn.com&record=23694&jobId=23694'
+    run = ApplicationRun(job_url=form)
+    await avature_posting(run, set())
+    assert (run.job_url, run.listing_url) == ('https://recruitment.macquarie.com/en_US/careers/JobDetail?jobId=23694', form)

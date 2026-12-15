@@ -88,6 +88,11 @@ def test_job_identity_keeps_the_job_selecting_query(first, second):
     ('https://careers.shopee.sg/apply?id=J02213089&is_ats=true&job_type=0&application_form_id=17', 'Shopee'),
     ('https://careers.shopee.sg/jobs?region_id=25&dept_id=11', ''),  # The board.
     ('https://careers.shopee.sg.evil.test/apply?id=J1', ''),
+    ('https://recruitment.macquarie.com/en_US/careers/JobDetail?jobId=23694', 'Avature'),
+    ('https://recruitment.macquarie.com/en_US/careers/ApplicationMethods?jobId=23694&record=23694&source=LinkedIn.com', 'Avature'),
+    ('https://recruitment.macquarie.com/en_US/careers/Success?jobId=23694&record=23694', 'Avature'),  # Its receipt.
+    ('https://recruitment.macquarie.com/en_US/careers', ''),  # The job search.
+    ('https://recruitment.macquarie.com.evil.test/en_US/careers/JobDetail?jobId=1', ''),
     ('https://careers.example.test/job/1', ''),
     ('https://boards.greenhouse.io.evil.test/example/jobs/1', ''),
     ('https://jobs.lever.co.evil.test/example/1', ''),

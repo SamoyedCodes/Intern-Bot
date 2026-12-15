@@ -276,6 +276,10 @@ def test_account_identity_ignores_job_locale_and_temporary_tokens_but_keeps_tena
     darwinbox = 'https://acme.darwinbox.com/ms/candidatev2/main/'
     assert application_scope(darwinbox + 'careers/jobDetails/a1b2?job_portal_name=c3') == application_scope(darwinbox + 'auth/login') \
         == application_scope(darwinbox + 'applications/a1b2?title=Intern') != application_scope(darwinbox.replace('acme', 'other') + 'auth/login')
+    # So do Avature's: the posting, ApplicationMethods (its sign-in beside the résumé upload) and the form.
+    avature = 'https://recruitment.macquarie.com/en_US/careers/'
+    assert application_scope(avature + 'JobDetail?jobId=1') == application_scope(avature + 'ApplicationMethods?jobId=1&record=1') \
+        == application_scope(avature + 'ApplicationFormForCampus?jobId=1') == 'generic:recruitment.macquarie.com'
 
 
 def test_sap_records_keep_the_job_but_not_expiring_authentication_parameters(store):
@@ -285,3 +289,40 @@ def test_sap_records_keep_the_job_but_not_expiring_authentication_parameters(sto
     assert 'career_job_req_id=42' in saved.job_url and 'career_ns=job_listing' in saved.job_url
     assert b'temporary-secret' not in store.path.read_bytes() and b'temporary-token' not in store.path.read_bytes()
 
+
+
+def avature_methods():
+    """Avature's ApplicationMethods (Macquarie): the sign-in beside "From Device", which opens the résumé upload a new account starts
+    with and asks for a file picker; a screen-reader-only "This field is required" sits beside the upload all along."""
+    methods = '''<main><form id=submitForm onsubmit="event.preventDefault()"><label for=username>Email address</label><input id=username name=username>
+      <label for=password>Password</label><input id=password type=password name=password><button type=submit id=login>Log in</button></form>
+      <a id=methodButton--file data-registermethod=file role=button onclick="this.nextElementSibling.querySelector('fieldset').style.display='block';document.getElementById('resumeFile').click()">From Device</a>
+      <form id=manualRegisterMethodsForm onsubmit="event.preventDefault();window.uploaded=document.getElementById('resumeFile').files[0].name;show('create')">
+      <fieldset class=manualRegisterMethodExtra style="display:none"><div role=alert style="position:absolute;width:1px;height:1px;overflow:hidden">This field is required</div>
+      <div class=fieldSpec><label for=resumeFile>From Device *</label><div class=selectedFile><input id=resumeFile type=file name=resumeFile accept=".pdf" style="display:none"
+      onchange="document.getElementById('fileNameContainer').textContent=this.files[0].name"><span id=fileNameContainer>No file selected</span></div></div>
+      <button id=uploadFileResume type=submit>Continue</button></fieldset></form></main>'''
+    create = '''<main><form onsubmit="event.preventDefault();window.sent=[...document.querySelectorAll('input')].map(e=>e.value);show('done')">
+      <label>Email address<input type=email></label><label>Password<input type=password></label><label>Confirm password<input type=password></label>
+      <button type=submit>Create account</button></form></main>'''
+    pages = {'methods': methods, 'create': create, 'done': '<a href="#">Log out</a><h1>General information</h1>'}
+    return '''<div id=root></div><script>const pages=PAGES;function show(name){document.getElementById('root').innerHTML=pages[name];}
+      show('methods');</script>'''.replace('PAGES', json.dumps(pages))
+
+
+async def test_a_new_avature_account_starts_with_the_resume_upload(context, store, vault, tmp_path):
+    store.put('auto_create_accounts', True)
+    store.put('catchall_domain', 'apps.example.test')
+    resume = tmp_path / 'resume.pdf'
+    resume.write_bytes(b'%PDF fictional resume')
+    url = 'https://recruitment.macquarie.com/en_US/careers/ApplicationMethods?jobId=1'
+    page = await open_fixture(context, 'avature', avature_methods(), url=url)
+    run = ApplicationRun(job_url=url)
+    engine = ApplicationEngine(store)
+    engine.SECTION_POLLS, engine.AUTH_POLLS = 2, 3
+    await engine.start(run, profile_for("avature").model_copy(update={"resume_path": str(resume)}), ExtensionBridge(page, run.id))
+    # "From Device" opened the upload (no sign-in tried without a login), the résumé went up with Continue, then the account was made.
+    assert await page.evaluate('window.uploaded') == 'resume.pdf'
+    login = vault.credential(url)
+    assert login['username'] == 'macquarie_intern@apps.example.test' and not run.login_attempted
+    assert await page.evaluate('window.sent') == [login['username'], login['password'], login['password']]

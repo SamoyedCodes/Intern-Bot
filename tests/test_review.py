@@ -94,3 +94,12 @@ def test_scoots_workday_review_shows_name_and_date_parts_on_one_line():
     assert workday_review_error(previous, rows(summary), profile, run, answers) == ''
     summary[0]['value'] = '05/12/2027'
     assert workday_review_error(previous, rows(summary), profile, run, answers) == f'Cannot reconcile {question.lower()} on the saved review.'
+
+
+def test_avatures_last_step_has_no_summary_to_reconcile():
+    # Each Avature step is verified on its own page before Next saves it; its last step shows Submit without a summary.
+    from core.automation.sites import policy_for
+    policy, run = policy_for('avature'), ApplicationRun(job_url='https://recruitment.macquarie.com/en_US/careers/JobDetail?jobId=1')
+    previous = [FieldAssessment(key='a:Email', label='Email', section='a', disposition='verified')]
+    assert policy.review_error(previous, [], ApplicantProfile(), run, []) == ''
+    assert policy.review_error(previous, rows([dict(label='Email', value='x@example.test', group='', row=0)]), ApplicantProfile(), run, []) is None

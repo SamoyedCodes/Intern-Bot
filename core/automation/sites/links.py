@@ -100,6 +100,17 @@ async def careers_gov_title(run, page):
     return title
 
 
-REWRITES = (cpf_listing, careers_gov_portal, talentconnect_external)
+AVATURE_FORM = re.compile(r'(https://recruitment\.macquarie\.com/[a-z]{2}_[A-Z]{2}/[^/]+/)ApplicationForm\w*\?(?:.*&)?jobId=(\d+)')
+
+
+async def avature_posting(run, scopes):
+    # Avature's application link (Macquarie's on LinkedIn) opens the form only for a signed-in session; otherwise it shows the job
+    # search. The posting's Apply now leads to sign-in or a new account, then to that form.
+    form = AVATURE_FORM.match(run.job_url)
+    if form:
+        run.listing_url, run.job_url = run.job_url, f'{form[1]}JobDetail?jobId={form[2]}'
+
+
+REWRITES = (cpf_listing, careers_gov_portal, talentconnect_external, avature_posting)
 WAITS = (talentconnect_signed_in,)
 TITLES = {"www.careers.hrp.gov.sg": careers_gov_title}

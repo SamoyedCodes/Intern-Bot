@@ -1,7 +1,7 @@
 /* Account discovery is independent of application adapters and never returns credential values. */
 (() => {
   const {native, normalize, helpers} = globalThis.internShared;
-  const {visible} = helpers;
+  const {visible, shown} = helpers;
   const text = e =>
     (
       [...(e?.labels || [])].map(l => l.textContent).join(' ') +
@@ -82,13 +82,16 @@
   }
   function inspect() {
     if (/^Loading https?:\/\//i.test(document.title)) return {page: 'loading', signed_in: false, form_error: false};
+    // Avature starts a new account with your résumé: once its upload is open (open('create')), the sign-in beside it is not the step.
+    if ([...document.querySelectorAll('#manualRegisterMethodsForm fieldset')].some(visible))
+      return {page: '', signed_in: false, form_error: false};
     const {root, emails, passwords, buttons, ambiguous} = controls();
     const body = document.body?.innerText || '';
     const alerts = [
       ...document.querySelectorAll(
         '[role=alert],.field-error-msg,.form-error,[data-automation-id=inputError],[data-automation-id=inputAlert]',
       ),
-    ].filter(visible);
+    ].filter(shown);
     const error =
       alerts.some(e => e.textContent.trim() && !/password must|password requirements|^\s*loading\b/i.test(e.textContent)) ||
       /account already exists|email (?:address )?(?:is )?already (?:registered|in use)|incorrect (?:email|password)|invalid (?:login|credentials)/i.test(
@@ -191,11 +194,12 @@
   }
   function open(kind) {
     // Workday's own link beside the form; its header also shows a "Sign In" button (seen on UOB), which made the caption match ambiguous.
-    // Darwinbox's is a clickable <div> under the form.
+    // Darwinbox's is a clickable <div> under the form. Avature's is "From Device": it opens the résumé upload a new account starts with
+    // (its file picker needs a real click, so none opens).
     const own = [
       ...document.querySelectorAll(
         kind === 'create'
-          ? '[data-automation-id=createAccountLink],[data-testid=auth-login-signup-link-btn]'
+          ? '[data-automation-id=createAccountLink],[data-testid=auth-login-signup-link-btn],a[data-registermethod=file]'
           : '[data-automation-id=signInLink],[data-testid=auth-signup-login-link-btn]',
       ),
     ].filter(visible);

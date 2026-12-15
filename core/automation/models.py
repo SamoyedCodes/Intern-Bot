@@ -171,9 +171,9 @@ def account_context(url: str) -> AccountContext | None:
     if name == "ByteDance":
         # One employer on its own host: the form, its sign-in and the pages between share one login.
         return AccountContext(provider="bytedance", tenant=p.hostname, login_url="https://" + p.hostname)
-    # Shared hiring/identity providers cannot safely fall back to a hostname-only login. Darwinbox gives each employer its own host,
-    # so its job pages share the generic hostname login with its sign-in pages, which its adapter doesn't match.
-    if name and name != "Darwinbox" or re.search(r"(^|\.)(google|microsoftonline|live|apple|linkedin|auth0|okta)\.com$", p.hostname):
+    # Shared hiring/identity providers cannot safely fall back to a hostname-only login. Darwinbox and Avature give each employer its own
+    # host, so its job pages share the generic hostname login with its sign-in pages.
+    if name and name not in {"Darwinbox", "Avature"} or re.search(r"(^|\.)(google|microsoftonline|live|apple|linkedin|auth0|okta)\.com$", p.hostname):
         return None
     if any(key.casefold() in {'tenant', 'company', 'organization', 'realm', 'client_id'} for key, _ in parse_qsl(p.query)):
         return None

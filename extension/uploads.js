@@ -21,17 +21,21 @@ globalThis.internUploads = (() => {
   // Whether the site shows this selected file as received.
   function acceptedUpload(e, selected) {
     const container =
-      e.closest('[data-automation-id=resumeUpload],#s3_upload_for_resume,[data-upload]') || e.closest('label') || e.parentElement;
+      e.closest('[data-automation-id=resumeUpload],#s3_upload_for_resume,[data-upload],[data-intern-upload]') ||
+      e.closest('label') ||
+      e.parentElement;
     const receipts = [
       ...container.querySelectorAll(
-        '[data-automation-id=file-upload-successful],.file-upload-success,.filename,.ashby-application-form-input-file-item-name,[role=status]',
+        '[data-automation-id=file-upload-successful],.file-upload-success,.filename,.ashby-application-form-input-file-item-name,[role=status],[data-intern-receipt]',
       ),
     ];
     return receipts.some(
       r =>
         visible(r) &&
         (r.getAttribute('data-automation-id') === 'file-upload-successful' ||
-          (r.matches('.filename,.ashby-application-form-input-file-item-name') && r.textContent.includes(selected.name)) ||
+          // A native adapter's receipt (Avature shows the chosen file's name; the file goes up with the step's Continue).
+          (r.matches('.filename,.ashby-application-form-input-file-item-name,[data-intern-receipt]') &&
+            r.textContent.includes(selected.name)) ||
           (r.textContent.includes(selected.name) && /uploaded|attached|complete|success/i.test(r.textContent))),
     );
   }
