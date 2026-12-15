@@ -1,6 +1,8 @@
 globalThis.scanInternFields = (rootSelector) => {
   const root = typeof rootSelector === 'string' ? document.querySelector(rootSelector) : rootSelector || document;
   if (!root) return [];
+  // An id left from an earlier scan (on a control since skipped, like the <select> behind Avature's select2 box) would shadow this one's.
+  root.querySelectorAll('[data-intern-control]').forEach(e => e.removeAttribute('data-intern-control'));
   const visible = e => !!(e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
   const text = e => (e?.innerText || e?.textContent || '').trim();
   const labelText = e => { const copy = e.cloneNode(true); copy.querySelectorAll('input,select,textarea,button,[role=listbox],[role=status],.filename,.file-upload-success,.application-field').forEach(c=>c.remove()); return text(copy).replace(/\s+/g, ' '); };
