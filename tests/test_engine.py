@@ -252,6 +252,26 @@ async def test_resume_upload_checks_type_readback_and_existing_files(context, st
         assert await page.locator('input[type=file]').evaluate('e => e.files[0].type') == DOCX
 
 
+@pytest.mark.parametrize('error', [False, True], ids=['shown', 'rejected'])
+async def test_a_job_board_upload_waits_for_its_upload_settings_and_its_shown_name_is_read_back(context, store, tmp_path, error):
+    # job-boards.greenhouse.io: a file chosen before presigned_fields loads fails, and a taken one replaces the input with its name.
+    shown = "'<div class=file-upload__filename><p>'+this.files[0].name+'</p><button type=button aria-label=\\'Remove file\\'></button></div>'"
+    if error:
+        shown += "+'<p class=\\'helper-text helper-text--error\\'>Upload failed</p>'"
+    upload = f"""<div role=group aria-labelledby=upload-label-resume class=file-upload><div id=upload-label-resume>Resume/CV<span>*</span></div>
+        <div class=file-upload__wrapper><input id=resume type=file onchange="if(!window.ready)window.early=1;else this.parentElement.innerHTML={shown}"></div></div>
+        <script>setTimeout(()=>fetch('/uncacheable_attributes/presigned_fields').then(()=>window.ready=1),600)</script>"""
+    resume = tmp_path / 'fictional.pdf'
+    resume.write_bytes(b'%PDF fictional')
+    page = await open_fixture(context, 'greenhouse', greenhouse(extra=upload))
+    profile = profile_for('greenhouse')
+    profile.resume_path = str(resume)
+    run = await apply(store, page, ApplicationRun(job_url=page.url), profile)
+    assert not await page.evaluate('window.early') and not run.submission_attempted
+    assert run.status == ('needs_input' if error else 'ready_for_review'), run.interventions
+    assert any(f.label == 'Resume/CV' and f.disposition == ('needs_input' if error else 'verified') for f in run.fields.values())
+
+
 @pytest.mark.parametrize('control, read, expected', [
     ('<label>Cover Letter<textarea></textarea></label>', 'e => e.value', 'Explicit letter text'),
     ('<label>Cover Letter<input type=file accept=".txt" onchange="this.parentElement.querySelector(\'[role=status]\').textContent=this.files[0].name+\' uploaded\'"><span role=status></span></label>',

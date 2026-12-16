@@ -187,6 +187,7 @@ def test_a_qualified_option_is_the_answer_but_a_longer_one_is_not():
     assert same_choice('Singapore, SGP', 'Singapore') and same_choice('Yes - I am authorised', 'Yes') and same_choice('Python (Programming Language)', 'Python')
     assert not same_choice('Singapore Permanent Resident', 'Singapore') and not same_choice('Yesterday', 'Yes')
     assert same_choice('Bachelors (Hons)', "Bachelor's") and same_choice('Singapore', 'Singapore +65') and not same_choice('Singapore', 'Singapore 65')
+    assert same_choice("Bachelor's Degree", "Bachelor's") and not same_choice("Bachelor's Degree Apprenticeship", "Bachelor's")
     assert same_choices('Python (Programming Language), SQL', 'Python, SQL') and not same_choices('Python (Programming Language)', 'Python, SQL')
 
 

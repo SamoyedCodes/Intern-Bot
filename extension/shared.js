@@ -8,8 +8,9 @@ globalThis.internShared = (() => {
       .replace(/\s+/g, ' ')
       .toLowerCase();
   // A listed option may differ from the approved answer only in punctuation ("Mr" picks "Mr.") or by a qualifier after a comma, bracket,
-  // dash or colon ("Singapore" picks "Singapore, SGP"; "Bachelor's" picks "Bachelors (Hons)", apostrophes and full stops aside), or by the
-  // answer's calling code ("Singapore +65" picks "Singapore"); an exact wording always wins. Mirrors same_choice in core/automation/models.py.
+  // dash or colon ("Singapore" picks "Singapore, SGP"; "Bachelor's" picks "Bachelors (Hons)", apostrophes and full stops aside), or by a
+  // trailing "Degree" ("Bachelor's Degree"), or by the answer's calling code ("Singapore +65" picks "Singapore"); an exact wording
+  // always wins. Mirrors same_choice in core/automation/models.py.
   const loose = value => normalize(value).replace(/[^\p{L}\p{N}]+/gu, '');
   const bare = value => normalize(value).replace(/[.'’]/g, '');
   const qualified = (a, b) => {
@@ -19,6 +20,7 @@ globalThis.internShared = (() => {
       q = normalize(b);
     return (
       (!!y && x.startsWith(y) && /^\s*[,(\-–—:]/.test(x.slice(y.length))) ||
+      (!!y && x === y + ' degree') ||
       (!!p && q.startsWith(p) && /^\s*\(?\+\d{1,4}\)?$/.test(q.slice(p.length)))
     );
   };

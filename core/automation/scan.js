@@ -1,12 +1,14 @@
 (rootSelector) => {
   const root = typeof rootSelector === 'string' ? document.querySelector(rootSelector) : rootSelector || document;
   if (!root) return [];
+  // An id left from an earlier scan (on a control since skipped, like the <select> behind Avature's select2 box) would shadow this one's.
+  root.querySelectorAll('[data-intern-control]').forEach(e => e.removeAttribute('data-intern-control'));
   const visible = e => !!(e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden');
   const text = e => (e?.innerText || e?.textContent || '').trim();
   const labelText = e => { const copy = e.cloneNode(true); copy.querySelectorAll('input,select,textarea,button,[role=listbox],[role=status],.filename,.file-upload-success,.application-field').forEach(c=>c.remove()); return text(copy).replace(/\s+/g, ' '); };
   // A required mark drawn by CSS (Ashby's question title label::after) is not in the label's text.
   const starred = l => !!l && ['::after', '::before'].some(p => /[*✱✳]/.test(getComputedStyle(l, p).content));
-  const controls = [...root.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]),select,textarea,[role=combobox],[role=checkbox],[role=radio],[role=spinbutton],[contenteditable=true],button[aria-haspopup=listbox],[data-intern-kind],[data-automation-id="resumeUpload"]:not(:has(input[type=file])) [data-automation-id="file-upload-item"],[data-field-path] button[aria-pressed]')]
+  const controls = [...root.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]),select,textarea,[role=combobox],[role=checkbox],[role=radio],[role=spinbutton],[contenteditable=true],button[aria-haspopup=listbox],[data-intern-kind],[data-automation-id="resumeUpload"]:not(:has(input[type=file])) [data-automation-id="file-upload-item"],[role=group][aria-labelledby^="upload-label-"]:not(:has(input[type=file])) .file-upload__filename,[data-field-path] button[aria-pressed]')]
     // Workday's utility bar and SuccessFactors' user menu include a site-language picker, and Ashby's "Autofill from resume" pane an upload, none an applicant question.
     // react-select (Greenhouse) keeps a hidden required text input beside its combobox; it is not a question.
     .filter(e => (visible(e) || e.type === 'file') && e.getAttribute('data-automation-id') !== 'beecatcher' && !(e.type === 'text' && e.matches('[aria-hidden=true][tabindex="-1"]')) && !e.closest('[role=listbox],[data-intern-skip],[data-automation-id="utilityButtonBar"],.rcmUserLangDropDown,.rcmCareerLangDropDown,[class*=_autofillPane]'));
@@ -28,10 +30,12 @@
     const prompt = e.getAttribute('data-uxi-widget-type') === 'selectinput' ? e.closest('[data-automation-id="multiselectInputContainer"]') : null;
     const selected = prompt ? [...prompt.querySelectorAll('[data-automation-id="selectedItem"] [data-automation-id="promptOption"]')].map(text) : [];
     const resumeUpload = (e.type === 'file' || uploaded) && uploadContainer;
+    // Greenhouse's job board swaps its file input for the chosen file's name, with the site's error under it if the upload failed.
+    const shownFile = e.matches('.file-upload__filename') ? e : null;
     // Workday listbox aria-labels include the selection; use the stable associated label.
     const listboxLabel = e.getAttribute('aria-haspopup') === 'listbox' ? ownLabel || text(fieldset?.querySelector('legend')) : '';
     // Greenhouse labels every upload input "Attach"; its group names the document ("Resume/CV", "Cover Letter").
-    const uploadGroup = e.type === 'file' && e.closest('[role=group][aria-labelledby]');
+    const uploadGroup = (e.type === 'file' || shownFile) && e.closest('[role=group][aria-labelledby]');
     const uploadLabel = uploadGroup ? text((root.getElementById ? root : document).getElementById(uploadGroup.getAttribute('aria-labelledby'))) : '';
     // A question's own label beside its options or unlabelled input (Chakra forms such as FormSG, Lever's custom questions, Ashby's field entries).
     const choiceGroup = e.closest('[role=group],.application-question,[data-field-path]');
@@ -63,7 +67,7 @@
     const pressed = e.matches('button[aria-pressed]');
     // Ashby's date picker shows MM/DD/YYYY; it is read back as ISO, as a native date input reports it.
     const usDate = e.matches('.ashby-application-form-input-date');
-    const type = e.getAttribute('data-intern-kind') || (usDate ? 'date' : pressed ? 'radio' : uploaded ? 'file' : prompt || e.getAttribute('aria-haspopup') === 'listbox' ? 'combobox' : e.getAttribute('role') || e.type || e.tagName.toLowerCase());
+    const type = e.getAttribute('data-intern-kind') || (usDate ? 'date' : pressed ? 'radio' : uploaded || shownFile ? 'file' : prompt || e.getAttribute('aria-haspopup') === 'listbox' ? 'combobox' : e.getAttribute('role') || e.type || e.tagName.toLowerCase());
     const radio = type === 'radio';
     if (radio) label = (fieldset && (text(fieldset.querySelector('legend,[data-question]')) || fieldset.getAttribute('aria-label') || text(document.getElementById(fieldset.getAttribute('aria-labelledby'))) || labelText(fieldset.querySelector(':scope > label:not(:has(input))') || document.createElement('i')))) || groupQuestion || label;
     if (type === 'checkbox' && !e.closest('[data-automation-id$="-CheckboxGroup"]') && groupQuestion && choiceGroup.querySelectorAll('input[type=checkbox]').length > 1 && label !== groupQuestion)
@@ -96,6 +100,7 @@
     if (type === 'checkbox' || radio) value = pressed ? e.getAttribute('aria-pressed') === 'true' : e.checked ?? e.getAttribute('aria-checked') === 'true';
     if (type === 'file') value = [...(e.files || [])].map(f => f.name).join(', ');
     if (uploaded) value = text(receipt.querySelector('[data-automation-id="file-upload-item-name"]'));
+    if (shownFile) value = text(shownFile);
     if (usDate) value = value.replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, '$3-$1-$2');
     if (e.hasAttribute('data-intern-value')) value = e.getAttribute('data-intern-value');
     if (e.type === 'password') value = ''; // Never return a password to the scanner.
@@ -105,7 +110,7 @@
       split_phone: e.hasAttribute('data-intern-split-phone') || e.id === 'phoneNumber--phoneNumber' && !!root.querySelector('[id="phoneNumber--countryPhoneCode"]'),
       required: dateRequired || !!e.required || e.getAttribute('aria-required') === 'true' || /[*✱✳]/.test(label) || starred(question) || [...(e.labels || [])].some(starred),
       disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true',
-      invalid: [...(e.closest('fieldset,[data-automation-id="formField"]')?.querySelectorAll('[data-automation-id="inputAlert"]') || [])].some(a=>visible(a)&&text(a)) || e.getAttribute('aria-invalid') === 'true' || nativeInvalid(e) || (uploaded && (!receipt.querySelector('[data-automation-id="file-upload-successful"]') || uploadContainer.querySelectorAll('[data-automation-id="file-upload-item"]').length !== 1)),
+      invalid: [...(e.closest('fieldset,[data-automation-id="formField"]')?.querySelectorAll('[data-automation-id="inputAlert"]') || [])].some(a=>visible(a)&&text(a)) || e.getAttribute('aria-invalid') === 'true' || nativeInvalid(e) || (uploaded && (!receipt.querySelector('[data-automation-id="file-upload-successful"]') || uploadContainer.querySelectorAll('[data-automation-id="file-upload-item"]').length !== 1)) || (!!shownFile && [...uploadGroup.querySelectorAll('.helper-text--error')].some(a => visible(a) && text(a))),
       readonly: !!e.readOnly};
   });
 }

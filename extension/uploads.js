@@ -7,10 +7,22 @@ globalThis.internUploads = (() => {
   const verifiedUploads = new Map(),
     uploadKey = c => c.getAttribute('data-intern-upload') || c;
   // Native adapters (extension/adapters/*.js) mark their own upload widgets and receipts the same way.
-  const UPLOADS = '[data-automation-id=resumeUpload],[aria-labelledby="Resume/CV-section"],[data-intern-upload]';
-  const RECEIPTS = '[data-automation-id=file-upload-item],[data-intern-receipt]';
+  // Greenhouse's job board (job-boards.greenhouse.io) replaces its file input with the file's name once one is chosen.
+  const UPLOADS =
+    '[data-automation-id=resumeUpload],[aria-labelledby="Resume/CV-section"],[data-intern-upload],[role=group][aria-labelledby^="upload-label-"]';
+  const RECEIPTS = '[data-automation-id=file-upload-item],[data-intern-receipt],.file-upload__filename';
   const receiptName = r =>
-    r.getAttribute('data-intern-receipt') || r.querySelector('[data-automation-id=file-upload-item-name]')?.textContent.trim();
+    r.getAttribute('data-intern-receipt') ||
+    (r.querySelector('[data-automation-id=file-upload-item-name]') || r).textContent.trim();
+  // That board sends a file only once its upload settings (presigned_fields) have loaded; one chosen sooner fails with
+  // "Cannot read properties of undefined (reading 'uploadFile')" and leaves the name shown with no input to send it again.
+  // ponytail: reads the fetch from resource timing; a hook on the site's own state if Greenhouse renames the endpoint.
+  const uploadReady = async container => {
+    if (!container?.matches('[aria-labelledby^="upload-label-"]')) return;
+    const loaded = () => performance.getEntriesByType('resource').some(r => r.name.includes('/presigned_fields'));
+    for (let i = 0; i < 100 && !loaded(); i++) await pause(100);
+    await pause(300);
+  };
   const hex = buffer => [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('');
   // The approved file the desktop sent with the run, or null for any other.
   function fileFor(config, base64, name) {
@@ -130,13 +142,21 @@ globalThis.internUploads = (() => {
         }
         if (!input || !live() || !accepts(input)) return false;
       }
-      if (container)
+      if (container) {
+        uploading.add(e);
+        try {
+          await uploadReady(container);
+        } finally {
+          uploading.delete(e);
+        }
+        if (!live() || !input.isConnected) return false;
         verifiedUploads.set(uploadKey(container), {
           digest: descriptor.digest,
           name: descriptor.fileName,
           receipt: null,
           at: performance.now(),
         });
+      }
       sent.set(e, {at: performance.now(), tries: (sent.get(e)?.tries || 0) + 1});
       const transfer = new DataTransfer();
       transfer.items.add(chosen);
