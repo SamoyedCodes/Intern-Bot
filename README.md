@@ -160,6 +160,8 @@ Your application desk is stored locally. Employer websites still receive the inf
 
 Normal autofill makes no SpeedyApply, Supabase, telemetry, or local HTTP-server calls. The browser and extension communicate directly through Playwright.
 
+Private application documents belong in `data/private-documents/`, which Git ignores along with all local application state. Enable the repository's local commit and push guards with `python3 tools/private_document_guard.py install`. The guards reject local state paths and byte-identical copies of registered private documents, including renamed copies and copies in earlier pushed commits. Fingerprints of current and previous document versions stay in local Git metadata, outside tracked files. Install the guards in each checkout; Git hooks can be bypassed explicitly with `--no-verify`.
+
 ### What optional AI receives
 
 - **Question matching:** question wording, form options, saved question wordings, and the names of available profile fields. Values are resolved on your Mac. Personal, demographic, health, pay, or legal questions may be matched to a saved answer or profile field; AI cannot invent answers to those questions. Legal questions can also use the **Standing answers** you explicitly wrote for that purpose.
