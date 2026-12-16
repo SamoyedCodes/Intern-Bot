@@ -4,6 +4,8 @@ from core.automation.sites.base import SitePolicy
 
 class Avature(SitePolicy):
     account_in_section = True
+    # A standalone account form after the initial resume upload has no application fields for the adapter to fill first.
+    password_is_sign_in = True
 
     @staticmethod
     def review_error(evidence, summary, profile, run, answers, account_email=''):
