@@ -34,6 +34,13 @@ async def careers_gov_portal(run, scopes):
     if listing:
         run.listing_url, run.job_url = run.job_url, f'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA004/index.html#/JobDescription/{listing[1]}/{listing[2]}'
         scopes.add(application_scope(run.job_url))
+    if ats_name(run.job_url) == 'Careers@Gov':
+        # Apply's slow UI5 handoff can outlive its temporary navigation intent. The portal's /irj page then posts SAMLRequest and
+        # RelayState to its known government identity provider; both are part of this selected job's sign-in, also on resume.
+        scopes.update(application_scope(url) for url in (
+            'https://www.careers.hrp.gov.sg/irj/portal/jobs',
+            'https://www.hrp.gov.sg/sso/idp/profile/SAML2/POST/SSO',
+        ))
 
 
 async def talentconnect_external(run, scopes):

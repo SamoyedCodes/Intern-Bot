@@ -12,6 +12,7 @@ from core.automation.extension_bridge import ExtensionBridge, Problem, failure
 from core.automation.fields import FormField
 from core.automation.models import ApplicantProfile, ApplicationRun, ApprovedAnswer, Experience, FieldAssessment, Language
 from core.automation.review import review_values
+from core.automation.sites import policy_for
 from tests.support import COUNT_SUBMISSION, DOCX, FIXTURES, URLS, apply, apply_and_send, greenhouse, open_fixture, prepare, profile_for, record_commands, resume_upload, until
 
 
@@ -44,6 +45,25 @@ async def test_an_unreadable_profile_document_names_the_file_and_how_to_continue
     assert document.name in message and guidance in message.lower() and 'Edit application profile' in message
     assert str(tmp_path) not in message and 'OS details' not in message
     assert stopped == [True]
+
+
+@pytest.mark.parametrize('adapter, completes', [('careersgov', True), ('greenhouse', False)])
+async def test_a_site_can_allow_a_slow_operation_to_finish_without_extending_other_sites(store, monkeypatch, adapter, completes):
+    engine = ApplicationEngine(store)
+    engine.SECTION_POLLS = 1
+    monkeypatch.setattr(policy_for('careersgov'), 'settle_polls', 2, raising=False)
+    calls = []
+
+    async def command(name):
+        calls.append(name)
+        done = len(calls) == 2
+        return SimpleNamespace(proposals=[], finished=done, settled=done, busy=not done, status='in-progress')
+
+    engine.bridge = SimpleNamespace(command=command, pending=False, binding=SimpleNamespace(adapter=SimpleNamespace(id=adapter)))
+    run = ApplicationRun(job_url='https://example.test/apply')
+    snapshot, _ = await engine.settle(run, ApplicantProfile())
+    assert (snapshot is not None) is completes
+    assert len(calls) == (2 if completes else 1)
 
 
 async def test_submission_is_persisted_before_the_click_and_never_retried(context, store):

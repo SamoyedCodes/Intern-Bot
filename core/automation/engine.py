@@ -332,6 +332,12 @@ class ApplicationEngine(SignIn, AiFill):
         config['direct'] = config['adapter'] in DIRECT_FILL
         config['recipe'] = self.recipe.model_dump() if self.recipe and config['adapter'] == self.recipe.id else None
         s.match, s.policy = match, policy_for(config['adapter'])
+        ready = await s.policy.preparation_ready(bridge, lambda: self.stopped)
+        if self.stopped:
+            return STOP
+        if not ready:
+            self.intervene(run, 'The application is still loading. Resume after its form has finished loading.')
+            return STOP
         s.result = await bridge.command('prepare', config, binding=match)
         if self.stopped:
             return STOP
@@ -467,7 +473,9 @@ class ApplicationEngine(SignIn, AiFill):
         confirmed = (await bridge.command('scan')).fields
         # A change here restarts the section rather than re-reading it: a revealed conditional field or a re-render that
         # cleared values needs filling, not just verifying.
-        moving = [why for why, hit in (('its fields differed between two reads', fields != confirmed), ('the site rebuilt it', check.rebuilt),
+        prepared = {field.key for field in s.fields}
+        moving = [why for why, hit in (('new fields appeared after preparation', any(field.key not in prepared for field in fields)),
+                                       ('its fields differed between two reads', fields != confirmed), ('the site rebuilt it', check.rebuilt),
                                        ('the page kept changing', not s.noisy and not check.settled),
                                        ('employer requests were in flight', not s.noisy and bridge.pending)) if hit]
         if moving:
@@ -680,7 +688,9 @@ class ApplicationEngine(SignIn, AiFill):
         """Wait for the section's filling to finish and the page to go quiet: (the snapshot, or None after telling you, and whether the
         page never went quiet, so verification reads it twice instead)."""
         snapshot, done = None, False
-        for _ in range(self.NOISY_POLLS if self.noisy else self.SECTION_POLLS):
+        adapter = getattr(getattr(self.bridge, 'binding', None), 'adapter', None)
+        polls = max(self.SECTION_POLLS, policy_for(adapter.id if adapter else '').settle_polls)
+        for _ in range(self.NOISY_POLLS if self.noisy else polls):
             if self.stopped:
                 return None, False
             snapshot = await self.bridge.command('snapshot')

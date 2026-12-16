@@ -1,13 +1,14 @@
 """Site-specific behavior, kept out of the shared engine: each hiring site's policy (base.SitePolicy), Workday's request mode
 (workday_api) and the job links that need more than opening (links)."""
 from core.automation.sites.avature import Avature
+from core.automation.sites.careersgov import CareersGov
 from core.automation.sites.base import SECURITY_CHECK_KEY, SIGN_IN_STEP, SitePolicy
 from core.automation.sites.shopee import Shopee
 from core.automation.sites.workday import Workday, on_workday
 
 __all__ = ['SECURITY_CHECK_KEY', 'SIGN_IN_STEP', 'SitePolicy', 'DEFAULT', 'WORKDAY', 'policy_for', 'policy_at']
 DEFAULT, WORKDAY = SitePolicy(), Workday()
-BY_ADAPTER = {'workday': WORKDAY, 'shopee': Shopee(), 'avature': Avature()}
+BY_ADAPTER = {'workday': WORKDAY, 'shopee': Shopee(), 'avature': Avature(), 'careersgov': CareersGov()}
 
 
 def policy_for(adapter):

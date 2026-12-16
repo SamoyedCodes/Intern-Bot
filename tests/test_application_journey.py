@@ -6,7 +6,7 @@ import pytest
 from core.automation.engine import ApplicationEngine
 from core.automation.extension_bridge import ExtensionBridge
 from core.automation.journey import ApplicationJourney
-from core.automation.models import ApplicationRun, InterventionRequest
+from core.automation.models import ApplicationRun, ApprovedAnswer, InterventionRequest
 from core.automation.review import review_values
 from core.automation.service import AutomationService, Current, Session
 from core.automation.sites.links import LinkStop
@@ -238,6 +238,190 @@ async def test_a_bytedance_listing_signs_in_with_the_saved_login_once_you_agree(
 # leads to hrp.gov.sg's sign-in, whose LOGIN its boxes' keyup enables, then to an authenticator code box (type=password, name=otp)
 # whose LOGIN often never enables, then to the application. That page's values come from your portal profile after its fields are
 # drawn, the ID number read-only; SUBMIT opens a Submission Declaration whose I AGREE sends it.
+@pytest.mark.parametrize('saved_portal', [False, True], ids=['new-listing', 'resumed-portal'])
+async def test_careers_gov_saml_handoff_survives_the_postings_expired_navigation_intent(fresh_context, service, saved_portal):
+    listing = 'https://jobs.careers.gov.sg/jobs/hrp/42/005056a3-d347-1fe1'
+    portal = 'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA004/index.html#/JobDescription/42/005056a3-d347-1fe1'
+    intermediate = 'https://www.careers.hrp.gov.sg/irj/portal/jobs'
+    sso = 'https://www.hrp.gov.sg/sso/idp/profile/SAML2/POST/SSO'
+    sent = []
+
+    async def serve(route):
+        if route.request.method == 'POST':
+            sent.append(route.request.url)
+            body = '<h1>Sign in</h1>'
+        elif '/irj/portal/jobs' in route.request.url:
+            body = f'<form method="post" action="{sso}"><input name="SAMLRequest" value="fictional-request"><input name="RelayState" value="fictional-state"></form>'
+        else:
+            body = '<div class="sapMVBox"><h2 id="job--titleJD">Data Intern</h2><span class="sapMLabel">Department of Examples</span></div>'
+        await route.fulfill(body=body, content_type='text/html')
+
+    await fresh_context.route('**/*', serve)
+    page = await fresh_context.new_page()
+    run = ApplicationRun(job_url=portal if saved_portal else listing, listing_url=listing if saved_portal else '')
+    journey = ApplicationJourney(run, page)
+    await journey.install()
+    await service.open_job(journey)
+    # The real portal's delayed handoff can outlive Apply's temporary intent; no applicant data has been entered.
+    journey.expected.clear()
+    await page.goto(intermediate)
+    await page.locator('form').evaluate('e => e.submit()')
+    await asyncio.sleep(.2)
+    assert not journey.blocked_reason
+    await page.wait_for_url(sso, timeout=2000)
+    assert sent == [sso] and journey.permits(page.url)
+    assert not journey.permits('https://unrelated.example.test/sso')
+
+
+async def test_careers_gov_exposes_the_last_saved_attachment_before_review(context, store):
+    portal = 'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html'
+    body = '''<div class="sapMInputBase"><label id="name-label">Full name</label>
+      <input id="job--ipName-inner" aria-labelledby="name-label" value="Ada Example"></div>
+      <div id="saved-files"><a>certificate.pdf</a></div>
+      <div id="job--_frag_UD_ltAttachments-trigger" onpointerup="window.expansions++;
+        document.getElementById('saved-files').insertAdjacentHTML('beforeend','<a>selected-resume.pdf</a>');
+        this.textContent='VIEW ALL [ 5 / 5 ]'">VIEW ALL [ 4 / 5 ]</div>
+      <button type="button" onpointerup="window.sent=true">SUBMIT</button>
+      <script>window.expansions=0</script>'''
+    await context.route('**/*', lambda route: route.fulfill(body=body, content_type='text/html'))
+    page = await context.new_page()
+    await page.goto(portal)
+    run = ApplicationRun(job_url=portal)
+    await ApplicationEngine(store).start(run, profile_for('careersgov').model_copy(update={'resume_path': ''}), ExtensionBridge(page, run.id))
+    assert run.status == 'ready_for_review', run.interventions
+    assert await page.get_by_text('selected-resume.pdf', exact=True).is_visible()
+    assert await page.get_by_text('certificate.pdf', exact=True).is_visible()
+    assert await page.evaluate('window.expansions') == 1
+    assert not await page.evaluate('Boolean(window.sent)')
+
+
+@pytest.mark.parametrize('hide_trigger', [False, True], ids=['removed-trigger', 'hidden-stale-count'])
+async def test_careers_gov_waits_for_saved_attachments_before_starting_another_upload(context, store, tmp_path, hide_trigger):
+    resume = tmp_path / 'selected-resume.pdf'
+    resume.write_bytes(b'%PDF fictional saved resume')
+    portal = 'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html'
+    body = '''<div class="sapMInputBase"><label id="name-label">Full name</label>
+      <input id="job--ipName-inner" aria-labelledby="name-label" value="Ada Example"></div>
+      <div id="job--UploadStep"><a>certificate.pdf</a>
+      <div id="job--_frag_UD_ltAttachments-trigger" onpointerup="if(!window.loading){window.loading=true;setTimeout(()=>{
+        const a=document.createElement('a');a.textContent='selected-resume.pdf';this.parentElement.append(a);this.remove();},1500)}">VIEW ALL [ 4 / 5 ]</div>
+      <button onpointerup="window.uploadDialogs++">ADD NEW</button></div>
+      <button onpointerup="window.sent=true">SUBMIT</button><script>window.uploadDialogs=0</script>'''
+    if hide_trigger:
+        body = body.replace('this.remove();', "this.style.display='none';")
+    await context.route('**/*', lambda route: route.fulfill(body=body, content_type='text/html'))
+    page = await context.new_page()
+    await page.goto(portal)
+    run = ApplicationRun(job_url=portal)
+    profile = profile_for('careersgov').model_copy(update={'resume_path': str(resume)})
+    await ApplicationEngine(store).start(run, profile, ExtensionBridge(page, run.id))
+    assert run.status == 'ready_for_review', run.interventions
+    assert await page.evaluate('window.uploadDialogs') == 0
+    assert not await page.evaluate('Boolean(window.sent)')
+
+
+async def test_careers_gov_waits_for_the_profile_response_before_deciding_the_resume_is_absent(context, store, tmp_path):
+    resume = tmp_path / 'selected-resume.pdf'
+    resume.write_bytes(b'%PDF fictional saved resume')
+    portal = 'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html'
+    body = '''<div class="sapMInputBase"><label id="name-label">Full name</label>
+      <input id="job--ipName-inner" aria-labelledby="name-label" value="Ada Example"></div>
+      <div id="job--UploadStep"><a>certificate.pdf</a><button onpointerup="window.uploadDialogs++">ADD NEW</button></div>
+      <button onpointerup="window.sent=true">SUBMIT</button><script>window.uploadDialogs=0;
+      fetch('/profile-documents').then(r=>r.text()).then(name=>{const a=document.createElement('a');a.textContent=name;document.getElementById('job--UploadStep').append(a)})</script>'''
+
+    async def serve(route):
+        if route.request.url.endswith('/profile-documents'):
+            await asyncio.sleep(1.5)
+            await route.fulfill(body=resume.name)
+        else:
+            await route.fulfill(body=body, content_type='text/html')
+
+    await context.route('**/*', serve)
+    page = await context.new_page()
+    run = ApplicationRun(job_url=portal)
+    bridge = ExtensionBridge(page, run.id)
+    await page.goto(portal)
+    profile = profile_for('careersgov').model_copy(update={'resume_path': str(resume)})
+    await ApplicationEngine(store).start(run, profile, bridge)
+    assert run.status == 'ready_for_review', run.interventions
+    assert await page.evaluate('window.uploadDialogs') == 0
+    assert not await page.evaluate('Boolean(window.sent)')
+
+
+async def test_careers_gov_blocks_sending_when_the_selected_resume_is_missing_from_saved_attachments(context, store, tmp_path):
+    portal = 'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html'
+    resume = tmp_path / 'selected-resume.pdf'
+    resume.write_bytes(b'%PDF fictional selected resume')
+    body = '''<div class="sapMInputBase"><label id="name-label">Full name</label>
+      <input id="job--ipName-inner" aria-labelledby="name-label" value="Ada Example"></div>
+      <div id="job--UploadStep"><a>certificate.pdf</a><a>transcript.pdf</a></div>
+      <button type="button" onpointerup="window.sent=true">SUBMIT</button>'''
+    await context.route('**/*', lambda route: route.fulfill(body=body, content_type='text/html'))
+    page = await context.new_page()
+    await page.goto(portal)
+    run = ApplicationRun(job_url=portal)
+    profile = profile_for('careersgov').model_copy(update={'resume_path': str(resume)})
+    await ApplicationEngine(store).start(run, profile, ExtensionBridge(page, run.id))
+    assert run.status == 'needs_input' and not run.submission_attempted
+    assert any(i.kind == 'profile' and resume.name in i.message for i in run.interventions)
+    assert not await page.evaluate('Boolean(window.sent)')
+
+
+async def test_careers_gov_adds_the_selected_resume_then_verifies_it_before_sending(context, store, tmp_path):
+    resume = tmp_path / 'selected-resume.pdf'
+    resume.write_bytes(b'%PDF fictional approved resume')
+    portal = 'https://www.careers.hrp.gov.sg/sap/bc/ui5_ui5/sap/ZGERCFA003/index.html'
+    body = r'''<div class="sapMInputBase"><label id="name-label">Full name</label>
+      <input id="job--ipName-inner" aria-labelledby="name-label" value="Ada Example"></div>
+      <div id="job--UploadStep"><a>certificate.pdf</a><button onpointerup="openUpload()">ADD NEW</button></div>
+      <button onpointerup="declare()">SUBMIT</button>
+      <script>
+      window.uploads=0; window.submissions=0;
+      function openUpload() {
+        if (document.querySelector('.sapMDialog')) return;
+        const d=document.createElement('div'); d.className='sapMDialog';
+        d.innerHTML='<h2>Upload file</h2><span aria-label="Decline" tabindex="0" onpointerup="closeUpload()">Close</span>'+
+          '<div class="sapMComboBox"><input id="job--cbFileType-inner" role="combobox" onkeyup="if(event.key===\'Enter\' && this.value===\'Resume\') showUploader()"></div><div id="uploader-slot"></div>';
+        document.body.append(d);
+      }
+      function showUploader() {
+        if(document.querySelector('input[type=file]')) return;
+        document.getElementById('uploader-slot').innerHTML='<div id="job--ucUploadSupportDoc"><form onsubmit="event.preventDefault()">'+
+          '<input id="job--uploader-fu_input-inner"><input id="job--uploader-fu" type="file" onchange="uploaded(this)"></form><div class="files"></div></div>';
+      }
+      function uploaded(input) {
+        window.uploads++; window.uploadedName=input.files[0].name;
+        setTimeout(()=>{document.querySelector('.files').innerHTML='<a>'+window.uploadedName+'</a>';input.value='';},50);
+      }
+      function closeUpload() {
+        if(!document.querySelector('.files a')) return;
+        const a=document.createElement('a');a.textContent=window.uploadedName;document.getElementById('job--UploadStep').append(a);
+        document.querySelector('.sapMDialog').remove();
+      }
+      function declare() {
+        document.body.insertAdjacentHTML('beforeend','<div class="sapMDialog"><h2>Submission Declaration</h2><button onpointerup="window.submissions++;document.body.innerHTML=\'<h1>Job application submitted</h1>\'">I AGREE</button></div>');
+      }
+      </script>'''
+    await context.route('**/*', lambda route: route.fulfill(body=body, content_type='text/html'))
+    page = await context.new_page()
+    await page.goto(portal)
+    run = ApplicationRun(job_url=portal)
+    profile = profile_for('careersgov').model_copy(update={'resume_path': str(resume)})
+    store.save_answer(ApprovedAnswer(question='Resume attachment file type', value='Resume', scope_key=run.id))
+    await ApplicationEngine(store).start(run, profile, ExtensionBridge(page, run.id))
+    assert run.status == 'ready_for_review', run.interventions
+    assert await page.evaluate('window.uploads') == 1
+    assert any(a.kind == 'file' and a.value == resume.name and a.disposition == 'verified' for a in run.fields.values())
+    assert await page.get_by_text('certificate.pdf', exact=True).is_visible()
+    assert await page.get_by_text(resume.name, exact=True).is_visible()
+    assert not await page.evaluate('window.submissions')
+    run.approved_review = review_values(run)
+    await ApplicationEngine(store).start(run, profile, ExtensionBridge(page, run.id))
+    assert run.submitted_via == 'bot' and await page.evaluate('window.submissions') == 1
+    assert await page.evaluate('window.uploads') == 1
+
+
 @pytest.mark.parametrize('portal_name', ['Ada Example', 'Example Ada'])
 async def test_a_careers_gov_listing_signs_in_with_the_saved_login_and_its_authenticator_code(fresh_context, store, vault, portal_name, service):
     listing = 'https://jobs.careers.gov.sg/jobs/hrp/42/005056a3-d347-1fe1'

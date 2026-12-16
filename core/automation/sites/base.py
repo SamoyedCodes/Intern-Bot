@@ -8,6 +8,8 @@ SIGN_IN_STEP = re.compile(r'sign in|create account', re.I)
 
 
 class SitePolicy:
+    # A longer bounded settling budget for sites whose form saves/uploads exceed the engine's default (tenths of a second).
+    settle_polls = 0
     # A password field on its application page is its own sign-in, which the account flow handles.
     password_is_sign_in = False
     # Its Create Account form ends an application step (Avature's Register on Siemens): the step is filled and verified like any
@@ -17,6 +19,11 @@ class SitePolicy:
     check_message = ''
 
     # Chosen by the page's adapter (sites.policy_for).
+
+    @staticmethod
+    async def preparation_ready(bridge, stopped):
+        """Whether the site's saved data has finished loading before the runtime starts filling or opening a dialog."""
+        return True
 
     @staticmethod
     def section_url(url):

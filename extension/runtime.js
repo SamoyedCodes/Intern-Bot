@@ -317,6 +317,8 @@
       void leaveDates();
     }
     function classify(e) {
+      const own = site?.classify?.(e);
+      if (own === 'next' || own === 'submit') return own;
       // A recipe's or site adapter's button hint may raise a click to a submission; a recipe lowers one to Next only when you were
       // seen doing that.
       const hint = e.getAttribute('data-intern-action');
@@ -452,6 +454,7 @@
       environment,
       stop,
       live,
+      report, // Native adapters can stop review on site evidence that is not an editable control (for example, a missing saved file).
       optionsFor, // A native adapter picks an option by the same rules as the runtime ("Singapore Polytechnic" picks "Singapore Polytechnic (SP)").
       // Vendor waits have no deadline. Workday's search popup stays open with its results, so without one the rest of the section (the resume upload) never runs.
       waitFor(predicate, root, options, timeout = 5000) {
