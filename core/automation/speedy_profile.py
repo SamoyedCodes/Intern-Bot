@@ -10,11 +10,22 @@ from core.automation.models import normalized
 from core.automation.fields import FormField
 
 
+class DocumentAccessError(ValueError):
+    """An actionable local document error, without OS details or a full private path."""
+
+
 def file_payload(path):
     source = Path(path).expanduser()
     if source.suffix.lower() not in {'.pdf', '.doc', '.docx', '.txt', '.rtf'}:
         raise ValueError('Choose a PDF, Word, text or RTF document; files are never converted.')
-    data = source.read_bytes()
+    try:
+        data = source.read_bytes()
+    except FileNotFoundError as exc:
+        raise DocumentAccessError(f'The selected document "{source.name}" was not found. Choose it again with Edit application profile, then resume.') from exc
+    except PermissionError as exc:
+        raise DocumentAccessError(f'Intern-Bot cannot read "{source.name}". Allow file access in macOS or choose an accessible copy with Edit application profile, then resume.') from exc
+    except OSError as exc:
+        raise DocumentAccessError(f'Intern-Bot could not read "{source.name}". Choose an accessible copy with Edit application profile, then resume.') from exc
     if len(data) > 25 * 1024 * 1024:
         raise ValueError('The selected document exceeds the 25 MB local transport limit.')
     return dict(resumeBase64=base64.b64encode(data).decode(), fileName=source.name,

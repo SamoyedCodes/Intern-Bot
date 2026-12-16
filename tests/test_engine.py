@@ -1,5 +1,6 @@
 """ApplicationEngine against the real extension and local fixtures: verification, submission and stop guarantees."""
 import asyncio
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +13,37 @@ from core.automation.fields import FormField
 from core.automation.models import ApplicantProfile, ApplicationRun, ApprovedAnswer, Experience, FieldAssessment, Language
 from core.automation.review import review_values
 from tests.support import COUNT_SUBMISSION, DOCX, FIXTURES, URLS, apply, apply_and_send, greenhouse, open_fixture, prepare, profile_for, record_commands, resume_upload, until
+
+
+@pytest.mark.parametrize('error, guidance', [
+    (PermissionError, 'access'),
+    (FileNotFoundError, 'not found'),
+])
+async def test_an_unreadable_profile_document_names_the_file_and_how_to_continue(store, tmp_path, monkeypatch, error, guidance):
+    document = tmp_path / 'selected resume.pdf'
+    profile = ApplicantProfile(resume_path=str(document))
+    run = ApplicationRun(job_url='https://example.test/apply')
+    read_bytes = Path.read_bytes
+
+    def read(path):
+        if path == document:
+            raise error(1, 'OS details must stay out of the message', str(path))
+        return read_bytes(path)
+
+    monkeypatch.setattr(Path, 'read_bytes', read)
+    stopped = []
+
+    async def stop():
+        stopped.append(True)
+
+    await ApplicationEngine(store).drive(run, profile, SimpleNamespace(stop=stop))
+    saved = store.get_run(run.id)
+    assert saved.status == 'needs_input' and not saved.submission_attempted
+    assert saved.interventions[0].kind == 'profile'
+    message = saved.interventions[0].message
+    assert document.name in message and guidance in message.lower() and 'Edit application profile' in message
+    assert str(tmp_path) not in message and 'OS details' not in message
+    assert stopped == [True]
 
 
 async def test_submission_is_persisted_before_the_click_and_never_retried(context, store):

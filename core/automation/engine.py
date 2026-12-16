@@ -22,7 +22,7 @@ from core.automation.review import review_changes, review_values
 from core.automation.sign_in import SIGN_IN_HANDOFF, Account, SignIn
 from core.automation.sites import SECURITY_CHECK_KEY, SIGN_IN_STEP, policy_at, policy_for
 from core.automation.sites.links import LinkStop
-from core.automation.speedy_profile import translate
+from core.automation.speedy_profile import DocumentAccessError, translate
 
 ENGINE_VERSION = 'speedyapply-local-2.28.0-v2'
 # Controls the desktop may retype with real keystrokes when the form shows the approved value but rejected it.
@@ -236,7 +236,9 @@ class ApplicationEngine(SignIn, AiFill):
                     await asyncio.sleep(.5)
         except Exception as exc:
             # TimeoutError is an OSError since Python 3.11: a page slow to answer a command is not a missing profile file.
-            if isinstance(exc, (OSError, ValueError)) and not isinstance(exc, TimeoutError):
+            if isinstance(exc, DocumentAccessError):
+                self.intervene(run, str(exc), 'profile')
+            elif isinstance(exc, (OSError, ValueError)) and not isinstance(exc, TimeoutError):
                 self.intervene(run, f'Check the selected profile and document files ({type(exc).__name__}).', 'profile')
             else:
                 message = ('Check the employer receipt; automatic resubmission is disabled.' if run.submission_attempted
