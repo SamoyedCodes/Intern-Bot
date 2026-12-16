@@ -280,6 +280,12 @@ def test_account_identity_ignores_job_locale_and_temporary_tokens_but_keeps_tena
     avature = 'https://recruitment.macquarie.com/en_US/careers/'
     assert application_scope(avature + 'JobDetail?jobId=1') == application_scope(avature + 'ApplicationMethods?jobId=1&record=1') \
         == application_scope(avature + 'ApplicationFormForCampus?jobId=1') == 'generic:recruitment.macquarie.com'
+    # Yello's sign-in server serves every employer: its `service` names the one this sign-in is for.
+    yello = 'https://acme.yello.co/external/requisitions/AbC123/'
+    cas = 'https://uk-p-sso.yello.co/cas/login?service='
+    assert application_scope(yello + 'apply?locale=en') == application_scope(yello + 'new_candidate') == application_scope(yello + 'apply/0') \
+        == application_scope(cas + 'https%3A%2F%2Facme.yello.co%2Flogin') == 'generic:acme.yello.co'
+    assert account_context(cas + 'https%3A%2F%2Fevil.test%2Flogin') is None and account_context(cas.split('?')[0]) is None
 
 
 def test_sap_records_keep_the_job_but_not_expiring_authentication_parameters(store):

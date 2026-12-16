@@ -800,6 +800,7 @@ class ApplicationEngine(SignIn, AiFill):
 
     async def confirm_submission(self, run):
         # Confirmation is read-only and deliberately separate from vendor saved-application events.
+        confirmed = False
         for _ in range(self.RECEIPT_POLLS):
             received = await receipt_shown(self.bridge.page, self.bridge.binding.url if self.bridge.binding else run.job_url, self.recipe)
             if received:
@@ -809,7 +810,13 @@ class ApplicationEngine(SignIn, AiFill):
                 return
             if self.stopped:
                 break
-            challenge = await policy_at(self.bridge.page.url).submission_challenge(self.bridge.page)
+            policy = policy_at(self.bridge.page.url)
+            if not confirmed and await policy.confirm_send(self.bridge.page):
+                # Yello's "Are you sure?" page after the approved Continue: pressed once, as part of the same send.
+                confirmed = True
+                self.store.record_event(run.id, 'send_confirmed', run.stage, "Pressed the site's own confirmation of the send.")
+                continue
+            challenge = await policy.submission_challenge(self.bridge.page)
             if challenge:
                 self.intervene(run, challenge, 'verification')
                 return

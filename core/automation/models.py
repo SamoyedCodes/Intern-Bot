@@ -172,9 +172,15 @@ def account_context(url: str) -> AccountContext | None:
     if name == "ByteDance":
         # One employer on its own host: the form, its sign-in and the pages between share one login.
         return AccountContext(provider="bytedance", tenant=p.hostname, login_url="https://" + p.hostname)
-    # Shared hiring/identity providers cannot safely fall back to a hostname-only login. Darwinbox and Avature give each employer its own
+    if re.fullmatch(r"[a-z0-9-]+-sso\.yello\.co", p.hostname or ""):
+        # Yello's sign-in server (uk-p-sso.yello.co) serves every employer; its `service` names the one this sign-in is for (eyglobal.yello.co).
+        services = [urlsplit(value).hostname or "" for key, value in parse_qsl(p.query) if key == "service"]
+        if len(services) != 1 or not re.fullmatch(r"[a-z0-9-]+\.yello\.co", services[0]) or services[0].endswith("-sso.yello.co"):
+            return None
+        return AccountContext(provider="generic", tenant=services[0], login_url="https://" + services[0])
+    # Shared hiring/identity providers cannot safely fall back to a hostname-only login. Darwinbox, Avature and Yello give each employer its own
     # host, so its job pages share the generic hostname login with its sign-in pages.
-    if name and name not in {"Darwinbox", "Avature"} or re.search(r"(^|\.)(google|microsoftonline|live|apple|linkedin|auth0|okta)\.com$", p.hostname):
+    if name and name not in {"Darwinbox", "Avature", "Yello"} or re.search(r"(^|\.)(google|microsoftonline|live|apple|linkedin|auth0|okta)\.com$", p.hostname):
         return None
     if any(key.casefold() in {'tenant', 'company', 'organization', 'realm', 'client_id'} for key, _ in parse_qsl(p.query)):
         return None

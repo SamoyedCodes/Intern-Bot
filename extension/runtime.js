@@ -168,8 +168,8 @@
       const text = normalize(e.innerText || e.textContent);
       return text === 'select one' ? '' : text;
     };
-    // Ashby's date picker shows and parses MM/DD/YYYY (an ISO date it reads as UTC, a day early west of Greenwich); the desktop speaks ISO, as scan.js reads it back.
-    const usDate = e => !!e.matches?.('.ashby-application-form-input-date');
+    // Ashby's date picker (and an adapter's data-intern-date=us, Yello's) shows and parses MM/DD/YYYY (an ISO date it reads as UTC, a day early west of Greenwich); the desktop speaks ISO, as scan.js reads it back.
+    const usDate = e => !!e.matches?.('.ashby-application-form-input-date, [data-intern-date=us]');
     const readable = e =>
       usDate(e)
         ? e.value.replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, '$3-$1-$2')

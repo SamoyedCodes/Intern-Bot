@@ -118,6 +118,16 @@ async def avature_posting(run, scopes):
         run.listing_url, run.job_url = run.job_url, f'{form[1]}JobDetail?jobId={form[2]}'
 
 
-REWRITES = (cpf_listing, careers_gov_portal, talentconnect_external, avature_posting)
+YELLO_POSTING = re.compile(r'(https://[a-z0-9-]+\.yello\.co)/jobs/([\w-]+)/?(?:[?#]|$)')
+
+
+async def yello_posting(run, scopes):
+    # A Yello posting's Apply opens the application in a new tab, so the bot opens that address itself.
+    posting = YELLO_POSTING.match(run.job_url)
+    if posting:
+        run.listing_url, run.job_url = run.job_url, f'{posting[1]}/external/requisitions/{posting[2]}/apply?locale=en'
+
+
+REWRITES = (cpf_listing, careers_gov_portal, talentconnect_external, avature_posting, yello_posting)
 WAITS = (talentconnect_signed_in,)
 TITLES = {"www.careers.hrp.gov.sg": careers_gov_title}

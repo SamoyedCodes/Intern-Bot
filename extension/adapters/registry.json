@@ -78,5 +78,13 @@
       "^https://(?:recruitment\\.macquarie\\.com|jobs\\.siemens\\.com)/[a-z]{2}_[A-Z]{2}/[^/]+/(?:JobDetail|Application\\w*|ContinueApplication|Register|Success)[/?]"
     ],
     "receipt": ["You have successfully applied to:", "Thank you for applying for"]
+  },
+  {
+    "id": "yello",
+    "name": "Yello",
+    "pattern": [
+      "^https://[a-z0-9-]+\\.yello\\.co/external/requisitions/[^/?#]+/(?!new_candidate|create_candidate)"
+    ],
+    "receipt": "Thank you for submitting your application!"
   }
 ]

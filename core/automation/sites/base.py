@@ -58,6 +58,11 @@ class SitePolicy:
         return ''
 
     @staticmethod
+    async def confirm_send(page):
+        """After the approved Submit, press the site's own "Are you sure?" once, as part of the same send (False while none shows)."""
+        return False
+
+    @staticmethod
     async def security_check(page):
         """Whether the site's bot check covers the tab."""
         return False

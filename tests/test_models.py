@@ -99,6 +99,11 @@ def test_job_identity_keeps_the_job_selecting_query(first, second):
     ('https://jobs.siemens.com/en_US/externaljobs/ContinueApplication?folderId=527724&source=LinkedIn', 'Avature'),  # A draft reopened.
     ('https://jobs.siemens.com/en_US/externaljobs/ProfileJobApplications', ''),
     ('https://jobs.siemens.com/en_US/externaljobs/Login', ''),
+    ('https://eyglobal.yello.co/external/requisitions/12naUxmYfaMkwc4h-mFmkQ/apply/0', 'Yello'),
+    ('https://eyglobal.yello.co/external/requisitions/12naUxmYfaMkwc4h-mFmkQ/0', 'Yello'),  # The form again after a rejected send.
+    ('https://eyglobal.yello.co/external/requisitions/12naUxmYfaMkwc4h-mFmkQ/new_candidate', ''),  # The account flow signs in here.
+    ('https://eyglobal.yello.co/jobs/12naUxmYfaMkwc4h-mFmkQ?job_board_id=c1riT', ''),  # The posting; its link opens the form.
+    ('https://eyglobal.yello.co.evil.test/external/requisitions/1/apply/0', ''),
     ('https://careers.example.test/job/1', ''),
     ('https://boards.greenhouse.io.evil.test/example/jobs/1', ''),
     ('https://jobs.lever.co.evil.test/example/1', ''),
@@ -144,3 +149,11 @@ def test_shopee_section_is_its_job_id():
     url = 'https://careers.shopee.sg/apply?id=J02173939&job_name=PM%20Intern&is_ats=true&job_type=0&application_form_id=17'
     later = 'https://careers.shopee.sg/apply?id=J02173939&dep_name=Product%20Management&job_name=PM%20Intern&is_ats=true&job_type=0&application_form_id=17'
     assert policy_for('shopee').section_url(url) == policy_for('shopee').section_url(later) == 'https://careers.shopee.sg/apply?id=J02173939'
+
+
+def test_a_yello_form_is_one_section_at_each_of_its_addresses():
+    # Seen live: signed in, the form is at apply?locale=en; after a fresh sign-in, at apply/0.
+    from core.automation.sites import policy_for
+    form = 'https://eyglobal.yello.co/external/requisitions/12naUxmYfaMkwc4h-mFmkQ/'
+    assert {policy_for('yello').section_url(form + tail) for tail in ('apply?locale=en', 'apply/0', '0', 'apply')} == {form + '0'}
+    assert policy_for('yello').section_url(form + 'apply/1') == form + '1'

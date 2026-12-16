@@ -220,7 +220,7 @@
     const names =
       kind === 'create'
         ? /^(create (an? )?(account|profile)|register|sign up|signup)$/i
-        : /^(sign in(?: with email)?|log in|login|please sign in)$/i;
+        : /^(sign in(?: with email)?|log in|(?:user )?login|please sign in)$/i; // Yello's create-account page: "User Login"
     const links = [...document.querySelectorAll('a,button,[role=button]')].filter(
       e =>
         visible(e) &&

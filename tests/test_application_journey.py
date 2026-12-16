@@ -569,3 +569,12 @@ async def test_avatures_application_link_opens_its_posting():
     run = ApplicationRun(job_url=form)
     await avature_posting(run, set())
     assert (run.job_url, run.listing_url) == ('https://recruitment.macquarie.com/en_US/careers/JobDetail?jobId=23694', form)
+
+
+async def test_a_yello_posting_opens_its_application():
+    # The posting's Apply opens the form in a new tab, so the bot opens its address itself.
+    from core.automation.sites.links import yello_posting
+    posting = 'https://eyglobal.yello.co/jobs/12naUxmYfaMkwc4h-mFmkQ?job_board_id=c1riT--B2O-KySgYWsZO1Q'
+    run = ApplicationRun(job_url=posting)
+    await yello_posting(run, set())
+    assert (run.job_url, run.listing_url) == ('https://eyglobal.yello.co/external/requisitions/12naUxmYfaMkwc4h-mFmkQ/apply?locale=en', posting)

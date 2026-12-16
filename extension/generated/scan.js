@@ -66,7 +66,7 @@ globalThis.scanInternFields = (rootSelector) => {
     // Ashby asks yes/no questions with a pair of pressed-state buttons.
     const pressed = e.matches('button[aria-pressed]');
     // Ashby's date picker shows MM/DD/YYYY; it is read back as ISO, as a native date input reports it.
-    const usDate = e.matches('.ashby-application-form-input-date');
+    const usDate = e.matches('.ashby-application-form-input-date, [data-intern-date=us]');
     const type = e.getAttribute('data-intern-kind') || (usDate ? 'date' : pressed ? 'radio' : uploaded || shownFile ? 'file' : prompt || e.getAttribute('aria-haspopup') === 'listbox' ? 'combobox' : e.getAttribute('role') || e.type || e.tagName.toLowerCase());
     const radio = type === 'radio';
     if (radio) label = (fieldset && (text(fieldset.querySelector('legend,[data-question]')) || fieldset.getAttribute('aria-label') || text(document.getElementById(fieldset.getAttribute('aria-labelledby'))) || labelText(fieldset.querySelector(':scope > label:not(:has(input))') || document.createElement('i')))) || groupQuestion || label;

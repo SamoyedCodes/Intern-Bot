@@ -592,3 +592,125 @@ async def test_talentconnect_names_its_questions_picks_its_dropdowns_and_propose
     from core.automation.engine import receipt_shown
     receipt = await open_fixture(context, 'talentconnect', '<div class="v-snack">You have applied this job successfully!</div>', url=TALENTCONNECT_JOB)
     assert await receipt_shown(receipt, receipt.url) and not await receipt_shown(page, page.url)
+
+
+# Yello's form as seen live (EY's eyglobal.yello.co): Rails markup whose labels carry a screen-reader " required", select2 lists whose
+# choices the server sends for what is typed, an intl-tel-input number beside its country, a jQuery UI date in mm/dd/yy, jasny uploads
+# that show the chosen file's name only once the widget has been clicked (a saved draft's stored document shows only its name), and a
+# marketing box whose title calls it required.
+YELLO_URL = 'https://acme.yello.co/external/requisitions/AbC123/apply/0'
+YELLO_FORM = '''<meta charset="utf-8"><div class="pull-right steps">Step 1 of 1</div>
+<form data-id="external-requisition-application-form" action="/external/requisitions/AbC123/0" method="post" onsubmit="window.submitted=true;return false">
+<div class="control-group"><label for="1" class="required">Preferred First Name<span class="sr-only"> required</span></label><input type="text" id="1" class="required" aria-required="true"></div>
+<div class="control-group"><label for="5" class="required">Primary Email Address<span class="sr-only"> required</span></label><input type="text" id="5" value="ada@example.test" disabled readonly></div>
+<div class="control-group intl_phone_number"><label for="7" class="required">Mobile Phone<span class="sr-only"> required</span></label>
+  <div class="iti"><button type="button" class="iti__selected-country" aria-label="Change country, selected Singapore (+65)"><div class="iti__selected-dial-code">+65</div></button><input type="tel" id="7" class="required iti__tel-input"></div></div>
+<div class="control-group single_select_container"><label for="select_355" class="required">How did you hear about this opportunity?<span class="sr-only"> required</span></label>
+  <select id="select_355" class="select2 required select2-hidden-accessible" data-choices="Campus/Universities|EY website|LinkedIn" aria-hidden="true"></select>
+  <span class="select2 select2-container"><span class="selection"><span class="select2-selection select2-selection--single" role="combobox" tabindex="0" aria-label="How did you hear about this opportunity? required"><span class="select2-selection__rendered"></span></span></span></span></div>
+<div class="control-group select2_multiselect"><label for="application_form[answers][93][]" class="required input_header">Degree Subject/Major<span class="sr-only"> required</span></label>
+  <select id="select_93" multiple class="select2 required select2-hidden-accessible" data-choices="Data and Analytics|Statistics|Chemistry" aria-hidden="true"></select>
+  <span class="select2 select2-container"><span class="selection"><span class="select2-selection select2-selection--multiple" tabindex="-1"><ul class="select2-selection__rendered"><li class="select2-search select2-search--inline"><input class="select2-search__field" type="text" role="textbox"></li></ul></span></span></span></div>
+<div class="control-group hide" style="display:none"><label for="34" class="required">University/School, if Other<span class="sr-only"> required</span></label><input type="text" id="34" disabled></div>
+<div class="control-group"><label for="359">Availability to Start</label><div class="datepicker"><input type="text" id="359" class="date-field dateUS hasDatepicker"></div></div>
+<div class="inner-group"><label class="required" for="file_upload_1">Resume</label><div class="fileupload fileupload-new" data-provides="fileupload">
+  <span class="btn btn-file"><input class="candidateDocument required" data-document-type="resume" id="file_upload_1" type="file"></span><span class="fileupload-preview"></span></div></div>
+<div class="inner-group"><label for="file_upload_2">Additional Optional Attachment</label><div class="fileupload fileupload-exists" data-provides="fileupload">
+  <span class="btn btn-file"><input class="candidateDocument" data-document-type="transcript" data-was-uploaded="true" id="file_upload_2" type="file"></span><span class="fileupload-preview">saved draft.pdf</span></div></div>
+<div class="row-fluid control-group"><input type="checkbox" id="marketing" title="EY - Careers is required"><label class="disclaimer_label">Hear more about career opportunities</label></div>
+<div class="form-actions"><a data-action="save-draft" href="/external/requisitions/AbC123/0/save_application_draft">Save as Draft</a><input type="submit" name="commit" value="Continue"></div>
+</form>
+<script>
+// jasny's data-api starts a widget on its first click; only then does a chosen file show its name.
+document.addEventListener('click', e => {
+  const slot = e.target.closest('[data-provides=fileupload]');
+  if (!slot || slot.started) return;
+  slot.started = true;
+  slot.querySelector('input').addEventListener('change', f => { window.uploads = (window.uploads || 0) + 1; slot.querySelector('.fileupload-preview').textContent = f.target.files[0].name; });
+});
+// select2: a single list opens a dropdown on the body from its box, a list of several picks from typing in its box; choices arrive a
+// moment after typing and are picked on mouseup, as an <option> with no text whose name only the box shows.
+const close = () => document.querySelector('.select2-container--open')?.remove();
+const open = (box, field) => {
+  close();
+  const select = box.closest('.control-group').querySelector('select');
+  const drop = document.body.appendChild(Object.assign(document.createElement('span'), {className: 'select2-container select2-container--open'}));
+  drop.innerHTML = '<span class="select2-dropdown">' + (field ? '' : '<input class="select2-search__field">') + '<ul class="select2-results__options"></ul></span>';
+  field ||= drop.querySelector('input');
+  const list = drop.querySelector('ul');
+  const show = () => setTimeout(() => {
+    list.innerHTML = select.dataset.choices.split('|').map((c, i) => [c, i + 1]).filter(([c]) => c.toLowerCase().includes(field.value.toLowerCase()))
+      .map(([c, id]) => `<li class="select2-results__option" aria-selected="false" data-id="${id}">${c}</li>`).join('');
+  }, 50);
+  field.oninput = show;
+  list.addEventListener('mouseup', u => {
+    const o = u.target.closest('li');
+    if (!o) return;
+    if (!select.multiple) select.innerHTML = '';
+    select.append(new Option('', o.dataset.id, true, true));
+    if (select.multiple) box.querySelector('.select2-search').insertAdjacentHTML('beforebegin', `<li class="select2-selection__choice"><span class="select2-selection__choice__remove">×</span><div>${o.textContent}</div></li>`);
+    else box.querySelector('.select2-selection__rendered').innerHTML = `<span class="select2-selection__clear">×</span><div>${o.textContent}</div>`;
+    close();
+  });
+  return show;
+};
+document.addEventListener('mousedown', e => {
+  if (e.target.closest('.select2-dropdown')) return;
+  close();
+  const box = e.target.closest('.select2-selection--single');
+  if (box) open(box);
+});
+document.addEventListener('input', e => e.target.matches('.select2-selection--multiple .select2-search__field') && open(e.target.closest('.select2-selection'), e.target)());
+</script>'''
+
+
+async def test_yello_names_its_controls_picks_its_lists_and_stops_at_continue(context, store, tmp_path):
+    resume, transcript = tmp_path / 'resume.pdf', tmp_path / 'transcript.pdf'
+    resume.write_bytes(b'%PDF fictional resume')
+    transcript.write_bytes(b'%PDF fictional transcript')
+    page = await open_fixture(context, 'yello', YELLO_FORM, url=YELLO_URL)
+    profile = profile_for('yello').model_copy(update={'preferred_name': 'Ada', 'phone_country_code': '+65', 'phone_number': '91234567', 'country': 'Singapore',
+                                                      'resume_path': str(resume), 'transcript_path': str(transcript)})
+    run = ApplicationRun(job_url=page.url, auto_advance=False)
+    store.save_answer(ApprovedAnswer(question='Availability to Start', value='2027-05-11', scope_key=run.id))
+    store.save_answer(ApprovedAnswer(question='Degree Subject/Major', value='Data and Analytics, Statistics', scope_key=run.id))
+    run = await ApplicationEngine(store).start(run, profile, ExtensionBridge(page, run.id))
+    assert run.status == 'ready_for_review', run.interventions
+    assert await page.locator('#select_93 option:checked').evaluate_all('os => os.map(o => o.value)') == ['1', '2']
+    assert [await page.locator(s).input_value() for s in ('[id="1"]', '[id="7"]', '[id="359"]')] == ['Ada', '91234567', '05/11/2027']
+    # "How did you hear about us?" is picked from the server's choices, never asked.
+    assert await page.locator('.select2-selection--single .select2-selection__rendered div').inner_text() in {'Campus/Universities', 'EY website', 'LinkedIn'}
+    # The résumé and the attachment Yello marks a transcript (its saved draft's document replaced) each show their file's name; nothing
+    # else was sent.
+    assert await page.locator('.fileupload-preview').all_inner_texts() == ['resume.pdf', 'transcript.pdf']
+    assert await page.evaluate('window.uploads') == 2
+    assert not await page.locator('#marketing').is_checked()
+    assert await page.locator('[name=commit]').get_attribute('data-intern-action') == 'submit'
+    assert not await page.evaluate('Boolean(window.submitted)')
+
+
+# Yello's page after the last step's Continue (EY's apply/1): no fields, only its Submit, which sends the application.
+YELLO_CONFIRM = '''<meta charset="utf-8"><form data-id="external-requisition-application-form" action="/external/requisitions/AbC123/submit" method="post" onsubmit="window.submitted=(window.submitted||0)+1;return false">
+<input type="hidden" name="g_recaptcha_response" value=""><div class="row-fluid application_confirmation_message"><h5 class="confirmation-message">You've entered in all necessary information. Are you sure you want to submit your application?</h5>
+<div class="form-actions"><a class="btn-link btn" href="/external/requisitions/AbC123/apply/0">Go Back</a><input type="submit" name="commit" value="Submit" id="application_submission_button"></div></div></form>'''
+
+
+async def test_yello_presses_its_are_you_sure_only_on_its_confirmation_page(context):
+    from core.automation.sites import policy_at
+    form = await open_fixture(context, 'yello', YELLO_FORM, url=YELLO_URL)
+    assert not await policy_at(form.url).confirm_send(form)
+    assert not await form.evaluate('Boolean(window.submitted)')
+    page = await open_fixture(context, 'yello', YELLO_CONFIRM, url=YELLO_URL.removesuffix('/0') + '/1')
+    assert await policy_at(page.url).confirm_send(page)
+    assert await page.evaluate('window.submitted') == 1
+
+
+async def test_yello_receipt_is_its_confirmation_page(context):
+    # Seen on EY after Submit: .../confirmation with the job's title and this one line.
+    from core.automation.engine import receipt_shown
+    page = await open_fixture(context, 'yello', '<h1 class="title">Intern</h1><div class="clearfix ck-rendered-content">Thank you for submitting your application!</div>',
+                              url=YELLO_URL.removesuffix('/0') + '/confirmation')
+    assert await receipt_shown(page, page.url)
+    for html, url in [(YELLO_CONFIRM, YELLO_URL.removesuffix('/0') + '/1'), (YELLO_FORM, YELLO_URL)]:
+        form = await open_fixture(context, 'yello', html, url=url)
+        assert not await receipt_shown(form, form.url)

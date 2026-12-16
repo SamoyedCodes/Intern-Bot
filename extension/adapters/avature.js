@@ -7,7 +7,7 @@
    server sends as you type (school, field of study, skills, language, sub-source). It never chooses a value itself. */
 (() => {
   (globalThis.internAdapters ||= []).push(R => {
-    const {visible, text, norm, pause, until, typeText} = R;
+    const {visible, text} = R;
     // The résumé upload a new account starts with, once "From Device" has opened it.
     const upload = () => {
       const form = document.getElementById('manualRegisterMethodsForm');
@@ -34,93 +34,16 @@
       return text(label);
     };
 
-    // select2 (Avature's AutoCompleteField): the <select> holds only the picks; the list opens from the box beside it, and its
-    // choices come from the server for what is typed (a school only once its region is chosen). Picked on mouseup, as select2 does.
+    // select2 (Avature's AutoCompleteField; a school's choices come only once its region is chosen).
     const selectOf = box => box.closest('.fieldSpec')?.querySelector('select.select2-hidden-accessible');
-    const picks = s => [...s.selectedOptions].filter(o => o.value).map(o => o.text.trim());
-    const press = (e, type) => e.dispatchEvent(new MouseEvent(type, {bubbles: true, cancelable: true}));
-    const isOpen = () => !!document.querySelector('.select2-container--open');
-    const results = () => [
-      ...document.querySelectorAll(
-        '.select2-container--open .select2-results__option[aria-selected]:not(.loading-results):not([aria-disabled=true])',
-      ),
-    ];
-    async function closeList() {
-      if (isOpen()) press(document.body, 'mousedown');
-      await until(() => !isOpen(), 500);
-    }
-    async function search(box, query) {
-      await closeList();
-      let field = box.querySelector('.select2-search__field'); // A list of several picks searches in its box.
-      if (!field) {
-        press(box, 'mousedown');
-        if (!(await until(isOpen, 1000))) return [];
-        field = document.querySelector('.select2-container--open .select2-dropdown .select2-search__field');
-      }
-      if (!field) return [];
-      field.focus();
-      typeText(field, query);
-      // Done once the list has stopped changing for 300 ms with choices or a message in it: a long list keeps a "Loading more
-      // results…" row for its next page, so that row alone doesn't mean it is still searching.
-      const listing = () => document.querySelector('.select2-container--open .select2-results__options')?.innerHTML ?? '';
-      let last = null,
-        since = performance.now();
-      for (const end = performance.now() + 3000; performance.now() < end;) {
-        await pause(100);
-        if (listing() !== last) {
-          last = listing();
-          since = performance.now();
-        } else if (
-          performance.now() - since >= 300 &&
-          (results().length || document.querySelector('.select2-container--open .select2-results__message'))
-        )
-          break;
-      }
-      return results();
-    }
-    const parts = (s, value) =>
-      s.multiple
-        ? String(value)
-            .split(/\s*[,;\n]\s*/)
-            .filter(Boolean)
-        : [String(value)];
-    async function choose(box, p) {
-      const s = selectOf(box);
-      if (picks(s).length && !s.multiple && !p.replace) return false; // Never replace a choice it did not make.
-      let changed = false;
-      for (const value of parts(s, p.value)) {
-        if (picks(s).some(h => norm(h) === norm(value))) continue;
-        const found = R.optionsFor(await search(box, value), value, o => text(o))[0];
-        if (!found) continue; // Listed later with its question (Avature has no plain "SQL").
-        const name = text(found);
-        press(found, 'mouseup');
-        changed = (await until(() => picks(s).some(h => norm(h) === norm(name)), 1500)) || changed;
-      }
-      await closeList();
-      return changed;
-    }
-    // Choices for the first part of the answer the list doesn't hold: its own, then its first two words' (Avature lists "Data Science
-    // and Business Analytics", not "Data Science & Analytics"), then the list's first page. Two searches fit the bridge's 8 s.
-    async function list(box, query) {
-      const s = selectOf(box),
-        part = parts(s, query || '').find(v => !picks(s).some(h => norm(h) === norm(v))) || '',
-        words = part.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-      for (const q of new Set([part, words.slice(0, 2).join(' ') || '', ''])) {
-        const found = (await search(box, q)).map(text);
-        if (found.length) {
-          await closeList();
-          return found;
-        }
-      }
-      await closeList();
-      return [];
-    }
+    const {picks, choose, list} = R.select2(selectOf);
 
     return {
       id: 'avature',
       name: 'Avature',
       fill: 'direct',
-      pattern: /^https:\/\/(?:recruitment\.macquarie\.com|jobs\.siemens\.com)\/[a-z]{2}_[A-Z]{2}\/[^/]+\/(?:JobDetail|Application\w*|ContinueApplication|Register|Success)[/?]/,
+      pattern:
+        /^https:\/\/(?:recruitment\.macquarie\.com|jobs\.siemens\.com)\/[a-z]{2}_[A-Z]{2}\/[^/]+\/(?:JobDetail|Application\w*|ContinueApplication|Register|Success)[/?]/,
       open: 'a[href*="/ApplicationMethods?"], a[href*="/ApplicationConfirmation?"], a[href*="/ContinueApplication?"]',
       root,
       annotate() {
