@@ -2,13 +2,14 @@
 (workday_api) and the job links that need more than opening (links)."""
 from core.automation.sites.avature import Avature
 from core.automation.sites.careersgov import CareersGov
+from core.automation.sites.greenhouse import Greenhouse, on_greenhouse
 from core.automation.sites.base import SECURITY_CHECK_KEY, SIGN_IN_STEP, SitePolicy
 from core.automation.sites.shopee import Shopee
 from core.automation.sites.workday import Workday, on_workday
 
 __all__ = ['SECURITY_CHECK_KEY', 'SIGN_IN_STEP', 'SitePolicy', 'DEFAULT', 'WORKDAY', 'policy_for', 'policy_at']
-DEFAULT, WORKDAY = SitePolicy(), Workday()
-BY_ADAPTER = {'workday': WORKDAY, 'shopee': Shopee(), 'avature': Avature(), 'careersgov': CareersGov()}
+DEFAULT, WORKDAY, GREENHOUSE = SitePolicy(), Workday(), Greenhouse()
+BY_ADAPTER = {'workday': WORKDAY, 'greenhouse': GREENHOUSE, 'shopee': Shopee(), 'avature': Avature(), 'careersgov': CareersGov()}
 
 
 def policy_for(adapter):
@@ -18,4 +19,4 @@ def policy_for(adapter):
 
 def policy_at(url):
     """The policy for a page at this address, before (or without) an adapter: its bot check, its quiet requests."""
-    return WORKDAY if on_workday(url) else DEFAULT
+    return WORKDAY if on_workday(url) else GREENHOUSE if on_greenhouse(url) else DEFAULT

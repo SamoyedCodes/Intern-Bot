@@ -39,9 +39,9 @@ async def receipt_shown(page, url, recipe=None):
     frames = [frame for frame in page.frames if urlsplit(frame.url).scheme == 'https' and urlsplit(frame.url).hostname == host]
     if len(frames) != 1:
         return False
-    known = RECEIPTS | ({normalized(recipe.receipt)} if recipe and recipe.receipt else set())
+    known = {normalized(line).removesuffix('.') for line in RECEIPTS | ({recipe.receipt} if recipe and recipe.receipt else set())}
     for receipt in await frames[0].locator('[data-automation-id="applicationSubmitted"],#application_confirmation,.application-confirmation,.ashby-application-form-success-message,.thanks,h1,h2,[role=status]').all():
-        if await receipt.is_visible() and normalized(await receipt.inner_text()) in known:
+        if await receipt.is_visible() and normalized(await receipt.inner_text()).removesuffix('.') in known:
             return True
     # A hand-written adapter names its confirmation line, or one per employer (registry.json "receipt"), whatever element the site
     # renders it in.
@@ -809,6 +809,10 @@ class ApplicationEngine(SignIn, AiFill):
                 return
             if self.stopped:
                 break
+            challenge = await policy_at(self.bridge.page.url).submission_challenge(self.bridge.page)
+            if challenge:
+                self.intervene(run, challenge, 'verification')
+                return
             await asyncio.sleep(.25)
         # A puzzle shown only once Submit is pressed (ByteDance's slider): the send goes through when you solve it.
         if await self.bridge.page.locator('.captcha_verify_container').first.is_visible():

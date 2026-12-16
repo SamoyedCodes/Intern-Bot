@@ -53,6 +53,11 @@ class SitePolicy:
     # Chosen by the page's address (sites.policy_at).
 
     @staticmethod
+    async def submission_challenge(page):
+        """What the user must finish after Submit, before the employer accepts the application ('' for none)."""
+        return ''
+
+    @staticmethod
     async def security_check(page):
         """Whether the site's bot check covers the tab."""
         return False
