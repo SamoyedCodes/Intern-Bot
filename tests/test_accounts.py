@@ -130,6 +130,16 @@ async def test_unidentified_shared_or_sso_accounts_receive_no_credentials(contex
     assert await page.locator('input[type=password]').first.input_value() == ''
 
 
+async def test_a_sap_sign_in_that_names_no_employer_gives_way_to_the_jobs_own(context, store, vault):
+    # Signed out, Apply posts the job page's form; SF's sign-in then sits at /career?_s.crb=…, which names no employer.
+    vault.save_credential(SAP, 'existing@example.test', 'Existing1!')
+    html, posted = signup().replace("show('create');</script>", "show('sign_in');</script>"), 'https://career44.sapsf.com/career?_s.crb=token'
+    run = ApplicationRun(job_url=SAP, listing_url=posted)  # As a listing, the posted page is in the journey, as the live form post puts it.
+    run, page, _ = await run_account(context, store, posted, html, run)
+    assert page.url == 'https://career44.sapsf.com/career?company=fictional&career_job_req_id=42&loginFlowRequired=true'
+    assert await page.evaluate('window.logins') == 1 and run.account.key == account_context(SAP).key
+
+
 async def test_vault_failure_does_not_trigger_account_creation(context, store, vault):
     store.put('auto_create_accounts', True)
     def unavailable(site):

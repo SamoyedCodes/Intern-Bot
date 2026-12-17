@@ -43,13 +43,14 @@ async def receipt_shown(page, url, recipe=None):
     for receipt in await frames[0].locator('[data-automation-id="applicationSubmitted"],#application_confirmation,.application-confirmation,.ashby-application-form-success-message,.thanks,h1,h2,[role=status]').all():
         if await receipt.is_visible() and normalized(await receipt.inner_text()).removesuffix('.') in known:
             return True
-    # A hand-written adapter names its confirmation line, or one per employer (registry.json "receipt"), whatever element the site
-    # renders it in.
+    # A hand-written adapter names its confirmation line, or one per employer (registry.json "receipt"), and a site's policy its
+    # own (SitePolicy.receipts), whatever element the site renders it in.
     lines = next((a['receipt'] for a in ADAPTER_REGISTRY if a.get('receipt') and registry_matches(a, frames[0].url)), [])
+    lines = [*([lines] if isinstance(lines, str) else lines), *policy_at(frames[0].url).receipts]
     if not lines:
         return False
     body = normalized(await frames[0].inner_text('body'))
-    return any(normalized(line) in body for line in ([lines] if isinstance(lines, str) else lines))
+    return any(normalized(line) in body for line in lines)
 
 
 CAPTCHA_SEND = "This form ends in a CAPTCHA only you can tick. Tick it and press Submit in Chromium: Intern-Bot marks the application sent when the site confirms it."

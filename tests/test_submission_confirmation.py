@@ -55,3 +55,26 @@ async def test_greenhouse_email_code_is_a_manual_handoff_and_never_a_resend(cont
     await ApplicationEngine(store).resume(run, profile_for('greenhouse'), ExtensionBridge(page, run.id))
     assert run.is_submitted and run.pipeline == 'applied'
     assert await page.evaluate('window.submissions') == 2
+
+
+async def test_a_successfactors_apply_the_form_refused_names_its_errors(context):
+    # KPMG's GPA box took "4.69/5.00" while filling and refused it only on Apply.
+    policy = policy_at('https://career44.sapsf.com/portalcareer?_s.crb=token')
+    gpa = ('<div class="RCMFormField"><label class="rcmFormQuestionLabel"><span>*</span>&nbsp;Please provide your cumulative GPA</label>'
+           '<input class="fd-input is-error" value="4.69/5.00"><div class="fd-form-message fd-form-message--error">Invalid number.</div></div>')
+    salary = '<div class="RCMFormField"><label class="rcmFormQuestionLabel">Expected salary</label><input value="0"></div>'
+    page = await open_fixture(context, 'greenhouse', f'<div>Please correct the errors below.</div>{gpa}{salary}')
+    message = await policy.submission_challenge(page)
+    assert 'refused' in message and 'Please provide your cumulative GPA: Invalid number.' in message and 'salary' not in message
+    await page.set_content(salary)
+    assert await policy.submission_challenge(page) == ''
+
+
+async def test_a_successfactors_receipt_is_read_from_its_page(context):
+    # KPMG's, seen live after the bot's Apply; its job had an assessment to take next.
+    sent = ('<div>Assessments are pending for the candidate. You can complete the Assessment by clicking on the "Take Assessment" button.<br>'
+            'Your application has been sent. Thank you!</div><button>Take Assessment</button>')
+    page = await open_fixture(context, 'greenhouse', sent, url='https://career44.sapsf.com/portalcareer?_s.crb=token')
+    assert await receipt_shown(page, page.url)
+    await page.set_content('<div>Please correct the errors below.</div>')
+    assert not await receipt_shown(page, page.url)

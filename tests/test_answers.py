@@ -278,6 +278,16 @@ def test_successfactors_employer_answers_cover_every_job_of_the_company_and_keep
     assert resolve(QUESTION, PROFILE, run, [older]).value is None
 
 
+def test_kpmgs_successfactors_rows_and_a_linked_calling_code_picker_resolve(run):
+    profile = PROFILE.model_copy(update=dict(phone_country_code='+65', phone_number='55512345', experience=[Experience(employer='A'), Experience(employer='B')]))
+    linked_code = [ApprovedAnswer(question='Mobile Phone Country Code', variants=['Country Code'], fact='phone_country_code', scope='global')]
+    picker = lambda *options: FormField('c', 'Country Code', '', 'combobox', options=list(options))
+    assert resolve(picker('Afghanistan (+93)'), profile, run, linked_code).value == 'Singapore (+65)'  # the page lists 100 at a time
+    assert resolve(picker('+93', '+65'), profile, run, linked_code).value == '+65'
+    assert resolve(FormField('c', 'Company Name', '', 'text', group='experience', row=1), profile, run, []).value == 'B'
+    assert resolve(FormField('s', 'Writing Proficiency', '', 'combobox', group='language_proficiency', row=0), profile, run, []).value == 'Advanced'
+
+
 def test_tencents_country_region_territory_labels_resolve(run):
     profile = PROFILE.model_copy(update=dict(phone_country_code='+65', phone_number='55512345', country='Singapore'))
     assert resolve(FormField('c', 'Country/Region/Territory Phone Code', '', 'combobox'), profile, run, []).value == 'Singapore (+65)'

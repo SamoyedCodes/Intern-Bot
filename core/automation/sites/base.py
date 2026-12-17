@@ -17,6 +17,8 @@ class SitePolicy:
     account_in_section = False
     # What to tell you when the site puts its bot check in front of the application.
     check_message = ''
+    # Its confirmation lines, found anywhere on the page, for a site whose adapter's registry entry is generated (and has none).
+    receipts = ()
 
     # Chosen by the page's adapter (sites.policy_for).
 
@@ -71,6 +73,11 @@ class SitePolicy:
     async def posting_ready(page, job_url):
         """After the bot check: whether this job is in the tab again with the check gone."""
         return True
+
+    @staticmethod
+    def tenant_sign_in(url, job_url):
+        """The site's own sign-in page for the job's employer, when its sign-in at `url` doesn't name the employer ('' for none)."""
+        return ''
 
     @staticmethod
     def quiet_request(request):

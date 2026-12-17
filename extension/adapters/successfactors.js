@@ -85,7 +85,7 @@
 
     // Dates are UI5 date pickers: the text box sits two shadow roots down and reads DD/MM/YYYY. The desktop speaks ISO. A date
     // known only to its month ("2026-06", all a résumé says) matches any day SF's own résumé reader put in that month, but no day
-    // is invented for an empty box.
+    // is invented for an empty box. Input and change commit a date; Enter would submit KPMG's whole form, which reloads the page.
     const pickers = () => [...document.querySelectorAll('.datePicker *')].filter(w => /^UI5-DATE-PICKER/.test(w.tagName));
     const dateBox = w => w.shadowRoot?.querySelector('.ui5-date-picker-input')?.shadowRoot?.querySelector('input');
     const pickerOf = e => {
@@ -104,7 +104,6 @@
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, want);
       e.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
       e.dispatchEvent(new Event('change', {bubbles: true}));
-      e.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, composed: true, key: 'Enter', code: 'Enter', keyCode: 13}));
       e.blur();
       return until(() => w.value === want, 1500);
     }
@@ -209,12 +208,18 @@
           if (/phone/i.test(control.name) || /phone|contact number|mobile/i.test(text(label)))
             control.setAttribute('data-intern-kind', 'tel');
         }
-        // Repeating sections (My Work Experience, Highest Qualification) hold one .rcmSectionComponent per row beside an Add button;
-        // the scanner lines their rows up with the profile's jobs and schools.
+        // Repeating sections (My Work Experience, Highest Qualification, KPMG's Language Skills) hold one .rcmSectionComponent per row
+        // beside an Add button; the scanner lines their rows up with the profile's jobs, schools and languages.
         for (const add of document.querySelectorAll('[id$=_addRowBtn]')) {
           const section = add.closest('.sectionContent'),
             title = text(document.getElementById(section?.getAttribute('aria-labelledby')));
-          const group = /experience|employment/i.test(title) ? 'experience' : /education|qualification/i.test(title) ? 'education' : '';
+          const group = /experience|employment/i.test(title)
+            ? 'experience'
+            : /education|qualification/i.test(title)
+              ? 'education'
+              : /language/i.test(title)
+                ? 'language_proficiency'
+                : '';
           if (!group) continue;
           section.setAttribute('data-intern-group', group);
           section.querySelectorAll('.rcmSectionComponent').forEach(r => r.setAttribute('data-intern-row', ''));

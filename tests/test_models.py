@@ -157,3 +157,11 @@ def test_a_yello_form_is_one_section_at_each_of_its_addresses():
     form = 'https://eyglobal.yello.co/external/requisitions/12naUxmYfaMkwc4h-mFmkQ/'
     assert {policy_for('yello').section_url(form + tail) for tail in ('apply?locale=en', 'apply/0', '0', 'apply')} == {form + '0'}
     assert policy_for('yello').section_url(form + 'apply/1') == form + '1'
+
+
+def test_a_successfactors_form_is_one_section_in_every_session():
+    # Seen live on KPMG: from the listing the form carries the job and a correlation id; from the job page's form post, only _s.crb.
+    from core.automation.sites import policy_for
+    handoff = 'https://career44.sapsf.com/portalcareer?company=KPMGSGPROD&correlation_Id=10276493044&career_ns=job_application&career_job_req_id=6002&_s.crb=A'
+    posted = 'https://career44.sapsf.com/portalcareer?_s.crb=B'
+    assert {policy_for('sap-successfactors').section_url(u) for u in (handoff, posted)} == {'https://career44.sapsf.com/portalcareer'}
