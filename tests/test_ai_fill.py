@@ -278,3 +278,44 @@ def test_a_how_did_you_hear_question_takes_any_plain_option():
     assert heard_option(['Referral', 'Job Fair', 'Others (please specify)']) == 'Job Fair'
     assert heard_option(['Select an option', 'Alumni Program', 'Careers Fair', 'Macquarie Careers Website']) == 'Macquarie Careers Website'
     assert heard_option(['Job Portals - MyCareersFuture', 'Scoot Career Site']) == 'Scoot Career Site'  # Scoot's: a job portal named "Careers"
+
+
+async def test_an_unanswered_prompt_that_lists_nothing_is_listed_once_more_and_its_heard_choice_picked(store):
+    # Seen live on ASML's Workday: right after sign-in, "How Did You Hear About Us?" was still loading when it was first opened.
+    run = ApplicationRun(job_url='https://example.wd3.myworkdayjobs.com/job')
+    field = FormField('heard', 'How Did You Hear About Us?', 'control:0', 'combobox', required=True)
+    replies = [[], ['ASML Career Site', 'ASML Job Alert']]
+    sent = []
+
+    async def command(name, payload):
+        sent.append(payload)
+        return SimpleNamespace(options=replies.pop(0))
+
+    engine = ApplicationEngine(store)
+    engine.bridge = SimpleNamespace(command=command)
+    engine.intervene(run, 'Approve an answer', 'answer', field)
+    await engine.list_options(run, ApplicantProfile(), [field])
+    assert [p.get('all', False) for p in sent] == [False, True]
+    assert run.interventions[-1].options == ['ASML Career Site', 'ASML Job Alert']
+    assert await engine.repair(run, ApplicantProfile(), [field]) == 1
+    assert resolve(field, ApplicantProfile(), run, store.answers()).value == 'ASML Career Site'
+
+
+async def test_an_answer_no_prompt_choice_is_worded_like_is_searched_a_word_at_a_time(store):
+    # Seen live on ASML's Workday: no field of study reads "Data Science & Analytics", and its list is too long to read in time.
+    run = ApplicationRun(job_url='https://example.wd3.myworkdayjobs.com/job')
+    field = FormField('study', 'Field of Study', 'control:18', 'combobox')
+    store.save_answer(ApprovedAnswer(question='Field of Study', value='Data Science & Analytics', scope='application', scope_key=run.id))
+    replies = {'Data Science & Analytics': [], 'Data': [], 'Science': ['Computer Science', 'Data Science'], 'Analytics': ['Business Analytics', 'Data Science']}
+    sent = []
+
+    async def command(name, payload):
+        sent.append(payload['query'])
+        return SimpleNamespace(options=replies[payload['query']])
+
+    engine = ApplicationEngine(store)
+    engine.bridge = SimpleNamespace(command=command)
+    engine.intervene(run, 'The form did not take the approved value.', 'answer', field)
+    await engine.list_options(run, ApplicantProfile(), [field])
+    assert sent == ['Data Science & Analytics', 'Data', 'Science', 'Analytics']
+    assert run.interventions[-1].options == ['Computer Science', 'Data Science', 'Business Analytics']

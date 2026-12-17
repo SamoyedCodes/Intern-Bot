@@ -223,12 +223,14 @@ async def test_workday_native_profile_fields_do_not_wait_for_a_stalled_picker(co
 
 
 @pytest.mark.parametrize('reprepare', [False, True])
-async def test_workday_cleared_file_input_keeps_digest_only_for_the_original_receipt(context, store, tmp_path, reprepare):
+# ASML's Workday names the section "Resume (Required) and Cover Letter".
+@pytest.mark.parametrize('section', ['Resume/CV', 'Resume-(Required)-and-Cover-Letter'])
+async def test_workday_cleared_file_input_keeps_digest_only_for_the_original_receipt(context, store, tmp_path, reprepare, section):
     import hashlib
     resume = tmp_path / 'resume.pdf'
     resume.write_bytes(b'fixture resume bytes')
-    html = '''<div data-automation-id="myExperiencePage"><div role="group" aria-labelledby="Resume/CV-section">
-    <h4 id="Resume/CV-section">Resume/CV</h4><input type=file onchange="this.files=new DataTransfer().files;window.finishUpload=()=>this.insertAdjacentHTML('afterend',`<div data-automation-id='file-upload-item'><span data-automation-id='file-upload-item-name'>resume.pdf</span><div data-automation-id='ariaLiveMessage' role='alert'>resume.pdf successfully uploaded</div><span data-automation-id='file-upload-successful'>Successfully Uploaded!</span></div>`)"></div></div>'''
+    html = f'''<div data-automation-id="myExperiencePage"><div role="group" aria-labelledby="{section}-section">
+    <h4 id="{section}-section">Resume/CV</h4><input type=file onchange="this.files=new DataTransfer().files;window.finishUpload=()=>this.insertAdjacentHTML('afterend',`<div data-automation-id='file-upload-item'><span data-automation-id='file-upload-item-name'>resume.pdf</span><div data-automation-id='ariaLiveMessage' role='alert'>resume.pdf successfully uploaded</div><span data-automation-id='file-upload-successful'>Successfully Uploaded!</span></div>`)"></div></div>'''
     page = await open_fixture(context, 'workday', html)
     profile = ApplicantProfile(resume_path=str(resume))
     bridge, _, _, _, config = await prepare(page, store, 'workday', profile)
@@ -306,18 +308,21 @@ async def test_workday_textarea_answer_commits_on_blur(context, store):
     assert await page.evaluate('window.saved') == 'Facility management'
 
 
-@pytest.mark.parametrize('replace,stop', [(False,False),(True,False),(True,True)])
-async def test_workday_saved_resume_is_replaced_only_by_an_explicit_file_answer(context, store, tmp_path, replace, stop):
+# A saved file with the profile file's own name is the bot's upload from an earlier session (ASML's Workday keeps it in the
+# draft), with no proof left of its bytes: it is sent again.
+@pytest.mark.parametrize('replace,stop,saved', [(False,False,'old.pdf'),(True,False,'old.pdf'),(True,True,'old.pdf'),(False,False,'new.pdf')])
+async def test_workday_saved_resume_is_replaced_only_by_an_explicit_file_answer(context, store, tmp_path, replace, stop, saved):
     import hashlib
     resume = tmp_path / 'new.pdf'
     resume.write_bytes(b'new fixture resume')
-    html = '''<div data-automation-id=myExperiencePage><div aria-labelledby="Resume/CV-section" role=group>
+    html = f'''<div data-automation-id=myExperiencePage><div aria-labelledby="Resume/CV-section" role=group>
     <input type=file onchange="this.insertAdjacentHTML('afterend',`<div data-automation-id='file-upload-item'><span data-automation-id='file-upload-item-name'>new.pdf</span><span data-automation-id='file-upload-successful'>Successfully Uploaded!</span></div>`);this.files=new DataTransfer().files">
-    <div data-automation-id=file-upload-item><span data-automation-id=file-upload-item-name>old.pdf</span><span data-automation-id=file-upload-successful>Successfully Uploaded!</span>
-    <button type=button data-automation-id=delete-file onclick="window.deletes=(window.deletes||0)+1;setTimeout(()=>this.parentElement.remove(),100)">Delete old.pdf</button></div>
+    <div data-automation-id=file-upload-item><span data-automation-id=file-upload-item-name>{saved}</span><span data-automation-id=file-upload-successful>Successfully Uploaded!</span>
+    <button type=button data-automation-id=delete-file onclick="window.deletes=(window.deletes||0)+1;setTimeout(()=>this.parentElement.remove(),100)">Delete {saved}</button></div>
     </div></div>'''
     page = await open_fixture(context, 'workday', html)
-    if replace:
+    replace = replace or saved == 'new.pdf'
+    if replace and saved == 'old.pdf':
         store.save_answer(ApprovedAnswer(question='Resume', value=str(resume), scope='global'))
     bridge, _, _, _, _ = await prepare(page, store, 'workday', ApplicantProfile(resume_path=str(resume)))
     await bridge.command('start')
@@ -438,6 +443,19 @@ async def test_a_long_answer_lists_the_prompt_choices_its_first_words_find(conte
     found = await bridge.command('options', {'selector': field.selector, 'query': 'Computer Science and Business; Second Major'})
     assert found.options == ['Computer Science']
     assert not await page.locator('[data-associated-widget]').count()
+
+
+async def test_a_workday_search_that_lists_the_top_of_the_prompt_found_nothing(context, store):
+    # Seen live on ASML: a search matching nothing listed the first page of its fields of study ("Accounting", "Aeronautics"…).
+    html = WORKDAY_PROMPT.replace("fields=['Accounting','Computer Engineering','Computer Science']",
+                                  "fields=['Accounting','Aeronautics','Agribusiness','Architecture','Biology','Chemistry','Computer Science']").replace(
+        "const found=list=>list.filter(f=>f.toLowerCase().includes(query.toLowerCase()));",
+        "const found=list=>{const hits=list.filter(f=>f.toLowerCase().includes(query.toLowerCase()));return hits.length||list!==fields?hits:list.slice(0,6);};")
+    page = await open_fixture(context, 'workday', html)
+    bridge, *_ = await prepare(page, store, 'workday', ApplicantProfile())
+    field = next(f for f in (await bridge.command('scan')).fields if f.label == 'Field of Study')
+    assert (await bridge.command('options', {'selector': field.selector, 'query': 'Data Science & Analytics'})).options == []
+    assert (await bridge.command('options', {'selector': field.selector, 'query': 'Science'})).options == ['Computer Science']
 
 
 def test_a_workday_section_missing_a_profile_row_is_not_verified(store):

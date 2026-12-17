@@ -764,9 +764,12 @@ class ApplicationEngine(SignIn, AiFill):
         return ok
 
     def verify_review(self, run, profile, summary, policy):
-        previous = [a for a in run.fields.values() if a.section != run.stage and a.disposition == "verified"]
+        # Only sections the run got past: one Workday refused shows its "Errors Found" heading, so its stale fill is a section of its
+        # own that was never saved (ASML's résumé, left out before the fix, then conflicted with the upload that was saved).
+        past = [a for a in run.fields.values() if a.section != run.stage and a.section in run.completed_sections]
+        previous = [a for a in past if a.disposition == "verified"]
         if previous:
-            evidence = [a for a in run.fields.values() if a.section != run.stage and a.disposition in {'verified', 'intentionally_omitted'}]
+            evidence = [a for a in past if a.disposition in {'verified', 'intentionally_omitted'}]
             error = policy.review_error(evidence, summary, profile, run, self.store.answers(), self.account_email(run, profile))
             if error is not None:
                 if error:

@@ -328,6 +328,8 @@ def profile_fact(field, profile: ApplicantProfile) -> Resolution:
         if label in {"full name", "name"} and profile.first_name and profile.last_name:
             return Resolution(" ".join(part for part in (profile.first_name, profile.middle_name, profile.last_name, profile.name_suffix) if part), "profile:full_name")
         attr = CANONICAL_ALIASES.get(label)
+        if not attr and field.kind == "file" and re.search(r"\b(?:resume|résumé|cv)\b", label):
+            attr = "resume_path"  # An upload that names your résumé takes it (ASML's Workday: "Resume (Required) and Cover Letter").
         if not attr and field.kind in CHOICE_KINDS:
             attr = next((a for pattern, a in SELF_ID if pattern.search(label)), None)
             held = str(getattr(profile, attr, "") or "") if attr else ""

@@ -9,7 +9,7 @@ globalThis.internUploads = (() => {
   // Native adapters (extension/adapters/*.js) mark their own upload widgets and receipts the same way.
   // Greenhouse's job board (job-boards.greenhouse.io) replaces its file input with the file's name once one is chosen.
   const UPLOADS =
-    '[data-automation-id=resumeUpload],[aria-labelledby="Resume/CV-section"],[data-intern-upload],[role=group][aria-labelledby^="upload-label-"]';
+    '[data-automation-id=resumeUpload],[aria-labelledby^="Resume"][aria-labelledby$="-section"],[data-intern-upload],[role=group][aria-labelledby^="upload-label-"]';
   const RECEIPTS = '[data-automation-id=file-upload-item],[data-intern-receipt],.file-upload__filename';
   const receiptName = r =>
     r.getAttribute('data-intern-receipt') ||
@@ -112,7 +112,10 @@ globalThis.internUploads = (() => {
       if (receipt) {
         if (proof?.receipt === receipt && proof.digest === descriptor.digest) return true;
         const remove = receipt.querySelector('button[data-automation-id=delete-file]');
-        if (!p.replace || (!remove && !open)) {
+        // A receipt with this file's own name is our upload from an earlier session, with no proof left of its bytes (ASML's
+        // Workday keeps it in the reopened draft): it is sent again. Any other saved file needs your approval to replace.
+        const ours = receiptName(receipt) === descriptor.fileName;
+        if (!(p.replace || ours) || (!remove && !open)) {
           report(
             'conflict',
             'The existing uploaded document must be checked manually, or approve the selected file as its replacement.',

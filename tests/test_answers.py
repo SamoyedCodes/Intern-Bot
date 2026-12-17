@@ -307,3 +307,14 @@ def test_availability_education_level_and_a_current_roles_month_end_resolve_from
     current = resolve(FormField('d', 'End date', '', 'month', group='experience', row=0), profile, run, [])
     assert current.value is None and 'profile as YYYY-MM' not in current.reason  # left blank when optional, not "fix the profile"
     assert resolve(FormField('e', 'Start date', '', 'month', group='experience', row=0), profile, run, []).value == '2026-06'
+
+
+@pytest.mark.parametrize('label, kind, value', [
+    ('Resume (Required) and Cover Letter', 'file', '/docs/resume.pdf'),  # Seen live on ASML's Workday: left out, so Save and Continue failed.
+    ('Upload your CV', 'file', '/docs/resume.pdf'),
+    ('Cover Letter', 'file', '/docs/letter.pdf'),
+    ('Resume (Required) and Cover Letter', 'text', None),
+])
+def test_an_upload_that_names_your_resume_takes_it(label, kind, value):
+    profile = ApplicantProfile(resume_path='/docs/resume.pdf', cover_letter_path='/docs/letter.pdf')
+    assert resolve(FormField('f', label, '', kind), profile, ApplicationRun(job_url='https://example.test/job'), []).value == value

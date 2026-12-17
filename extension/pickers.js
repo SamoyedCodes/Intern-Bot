@@ -84,8 +84,16 @@ globalThis.internPickers = ({live, changed, missed}) => {
       e.dispatchEvent(new KeyboardEvent(name, {key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true, cancelable: true}));
     let fresh = [];
     for (let i = 0; i < 30 && !(fresh = results().filter(o => !stale.has(o))).length; i++) await pause(100);
-    return fresh.filter(choice);
+    return unrelated(fresh, query) ? [] : fresh.filter(choice);
   }
+  // A search that matches nothing can list the top of a long prompt instead (ASML's Field of Study showed "Accounting",
+  // "Aeronautics"…): a page of results none of which shares a word with the query is that list, not a match.
+  const unrelated = (found, query) => {
+    const words = normalize(query)
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(w => w.length > 2);
+    return found.length > 5 && !found.some(o => words.some(w => normalize(optionText(o)).includes(w)));
+  };
   // With nothing to search for, an opened prompt lists its top level; each category (an entry without a radio) lists its own choices once opened.
   // ponytail: one level deep, within ~4.5 s for the bridge's 8 s limit; nested categories need a recursive walk.
   // Workday renders a long list only where it is scrolled to (Scoot's 85 fields of study showed 14): it is scrolled through, collecting.

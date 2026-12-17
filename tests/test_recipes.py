@@ -192,7 +192,7 @@ async def test_teach_reads_group_questions_and_an_upload_the_site_swaps_out(cont
     assert not website["invalid"]  # one ticked box satisfies the required group
     _, proposals = build_from_capture(HOST, captures, await page.evaluate(OBSERVE), me, run, [])
     by_question = {a.question: a.value for a in proposals}
-    assert by_question["5.Upload your resume"] == str(resume)
+    assert "5.Upload your resume" not in by_question  # An upload that names your résumé takes the profile's.
     assert by_question["13.Open to other projects?"] == "Yes"
 
 

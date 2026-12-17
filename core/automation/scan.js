@@ -24,7 +24,7 @@
     // A checkbox whose label wraps only the box, with its wording beside it ("I have read and agree to the User Agreement", ByteDance's sign-in).
     const beside = e.type === 'checkbox' && !ownLabel && e.labels?.[0]?.parentElement;
     const besideLabel = beside && beside.querySelectorAll('input').length === 1 ? labelText(beside).slice(0, 300) : '';
-    const uploadContainer = e.closest('[data-automation-id="resumeUpload"],[role="group"][aria-labelledby="Resume/CV-section"]');
+    const uploadContainer = e.closest('[data-automation-id="resumeUpload"],[role="group"][aria-labelledby^="Resume"][aria-labelledby$="-section"]');
     const receipt = e.getAttribute('data-automation-id') === 'file-upload-item' ? e : e.type === 'file' ? uploadContainer?.querySelector('[data-automation-id="file-upload-item"]') : null;
     const uploaded = !!receipt;
     const prompt = e.getAttribute('data-uxi-widget-type') === 'selectinput' ? e.closest('[data-automation-id="multiselectInputContainer"]') : null;

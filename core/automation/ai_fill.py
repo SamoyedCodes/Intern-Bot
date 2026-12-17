@@ -252,9 +252,16 @@ class AiFill:
                 query = resolve(field, profile, run, answers).value
                 try:
                     request.options = (await self.bridge.command('options', {'selector': field.selector, 'query': '' if query is None else str(query)})).options
-                    if not request.options and query not in (None, ''):
+                    words = re.findall(r'[^\W\d_]{4,}', str(query or ''))
+                    if not request.options and len(words) > 1:
+                        # Each word on its own finds the choices it shares (ASML has no "Data Science & Analytics", and too many fields
+                        # of study to list in time). A command each, for the 8 s limit.
+                        found = [(await self.bridge.command('options', {'selector': field.selector, 'query': word})).options for word in dict.fromkeys(words)]
+                        request.options = list(dict.fromkeys(o for options in found for o in options))
+                    if not request.options:
                         # Nothing on a Workday prompt is worded like the answer (Scoot's Field of Study has no "Data Science"): its own
                         # choices are listed instead, so the AI repair can name the nearest one. A command of its own, for the 8 s limit.
+                        # With no answer, a prompt opened right after sign-in can still be loading (ASML's "How Did You Hear"): one more look.
                         request.options = (await self.bridge.command('options', {'selector': field.selector, 'query': '', 'all': True})).options
                 except TimeoutError:
                     continue  # A slow search leaves this question without listed options instead of ending the run.

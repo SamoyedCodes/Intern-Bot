@@ -291,6 +291,19 @@ async def test_the_creation_outcome_updates_the_saved_login(context, store, vaul
         assert run.interventions[-1].kind == 'verification' and handoff in run.interventions[-1].message
 
 
+async def test_create_account_that_returns_to_sign_in_signs_in_once(context, store, vault, monkeypatch):
+    # Seen live on ASML's Workday: Create Account leads back to Sign In, with no error and no email check, and the login works.
+    monkeypatch.setattr(ApplicationEngine, 'SECTION_POLLS', 20)
+    html = account_pages('create', 'signin').replace('window.logins=(window.logins||0)+1', 'window.logins=(window.logins||0)+1;show(`form`)')
+    page = await open_fixture(context, 'workday', html)
+    vault.save_credential(page.url, LOGIN, PASSWORD, 'new')
+    run = ApplicationRun(job_url=page.url)
+    approve_terms(store, run)
+    await ApplicationEngine(store).start(run, ApplicantProfile(), ExtensionBridge(page, run.id), vault.credential(page.url))
+    assert await page.evaluate('[window.creates, window.logins]') == [1, 1], run.interventions
+    assert vault.credential(page.url)['state'] == 'verified'
+
+
 async def test_a_saved_login_leaves_create_account_for_sign_in_despite_a_header_sign_in_button(context, store):
     # Seen live on UOB: the header's "Sign In" button and the form's own link both matched, so nothing was clicked.
     html = account_pages('create', 'signin').replace('<div id=root>', '<button type=button data-automation-id=utilityButtonSignIn onclick="window.header=1">Sign In</button><div id=root>')

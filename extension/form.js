@@ -213,10 +213,11 @@ globalThis.internForm = ({config, hooks, handles, keys, report, site, stop}) => 
     }
     const skills = root.querySelector('[data-automation-id=skills]');
     if (skills) add('Skills', [...skills.querySelectorAll('li')].map(e => e.innerText.trim()).join('; '), skills);
-    const resume = root.querySelector('[aria-labelledby="Resume/CV-section"]');
+    const resume = root.querySelector('[aria-labelledby^="Resume"][aria-labelledby$="-section"]');
     if (resume)
       add(
-        'Resume/CV',
+        // Named by its heading: ASML's Workday titles the section "Resume (Required) and Cover Letter", like its upload's label.
+        resume.querySelector('h2,h3,h4')?.innerText.trim() || 'Resume/CV',
         [...resume.querySelectorAll('[data-automation-id=file-upload-item-name]')].map(e => e.innerText.trim()).join('; '),
         resume,
       );

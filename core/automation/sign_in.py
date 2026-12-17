@@ -271,6 +271,10 @@ class SignIn:
         if auth.page == 'created':
             await self.account_state(run, 'created')
             return await self.switch_or_ask(run, bridge, 'The account was created. Open the employer sign-in page in Chromium, then resume.')
+        if state == 'creation_attempted' and auth.page == 'sign_in' and not auth.form_error:
+            # Create Account led back to Sign In, with no error and no email check (ASML's Workday): the account exists, and one
+            # sign-in says whether it works.
+            await self.account_state(run, state := 'created')
         if state in {'creation_attempted', 'pending_verification'} and not run.verification_continued:
             if auth.form_error:
                 self.intervene(run, REJECTED_ACCOUNT, 'verification')
