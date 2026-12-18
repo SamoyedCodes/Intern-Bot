@@ -5,12 +5,14 @@ from core.automation.sites.careersgov import CareersGov
 from core.automation.sites.greenhouse import Greenhouse, on_greenhouse
 from core.automation.sites.base import SECURITY_CHECK_KEY, SIGN_IN_STEP, SitePolicy
 from core.automation.sites.shopee import Shopee
+from core.automation.sites.successfactors import SuccessFactors, on_successfactors
 from core.automation.sites.workday import Workday, on_workday
 from core.automation.sites.yello import Yello, on_yello
 
 __all__ = ['SECURITY_CHECK_KEY', 'SIGN_IN_STEP', 'SitePolicy', 'DEFAULT', 'WORKDAY', 'policy_for', 'policy_at']
-DEFAULT, WORKDAY, GREENHOUSE, YELLO = SitePolicy(), Workday(), Greenhouse(), Yello()
-BY_ADAPTER = {'workday': WORKDAY, 'greenhouse': GREENHOUSE, 'shopee': Shopee(), 'avature': Avature(), 'careersgov': CareersGov(), 'yello': YELLO}
+DEFAULT, WORKDAY, GREENHOUSE, YELLO, SUCCESSFACTORS = SitePolicy(), Workday(), Greenhouse(), Yello(), SuccessFactors()
+BY_ADAPTER = {'workday': WORKDAY, 'greenhouse': GREENHOUSE, 'shopee': Shopee(), 'avature': Avature(), 'careersgov': CareersGov(), 'yello': YELLO,
+              'sap-successfactors': SUCCESSFACTORS}
 
 
 def policy_for(adapter):
@@ -20,4 +22,5 @@ def policy_for(adapter):
 
 def policy_at(url):
     """The policy for a page at this address, before (or without) an adapter: its bot check, its quiet requests."""
-    return WORKDAY if on_workday(url) else GREENHOUSE if on_greenhouse(url) else YELLO if on_yello(url) else DEFAULT
+    return (WORKDAY if on_workday(url) else GREENHOUSE if on_greenhouse(url) else YELLO if on_yello(url)
+            else SUCCESSFACTORS if on_successfactors(url) else DEFAULT)

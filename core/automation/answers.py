@@ -80,12 +80,13 @@ ROW_ALIASES = {
     # Workday asks a level per skill on its own scale ("2 - Fair"); the row's one level answers each, and the AI repair rewords it
     # into that scale once per employer.
     "language_proficiency": {"language": "language", "proficiency": "proficiency", "fluent": "fluent", "native language": "fluent", "i am fluent in this language": "fluent", "i am fluent in this language.": "fluent",
-                             "speaking": "proficiency", "writing": "proficiency", "reading": "proficiency", "comprehension": "proficiency", "overall": "proficiency"},
+                             "speaking": "proficiency", "writing": "proficiency", "reading": "proficiency", "comprehension": "proficiency", "overall": "proficiency",
+                             "speaking proficiency": "proficiency", "writing proficiency": "proficiency"},
     "education": {"school": "school", "school or university": "school", "institution": "school", "degree": "degree", "education level": "degree",
                   "field of study": "major", "major": "major", "gpa": "gpa", "currently attending": "current", "from": "start_date", "to": "end_date",
                   "start date": "start_date", "end date": "end_date"},
     "websites": {"url": "url"},
-    "experience": {"company": "employer", "employer": "employer", "organisation": "employer", "organization": "employer",
+    "experience": {"company": "employer", "company name": "employer", "employer": "employer", "organisation": "employer", "organization": "employer",
                    "is this your current employer?": "current", "job title": "job_title",
                    "location": "location", "from": "start_date", "to": "end_date",
                    "start date": "start_date", "end date": "end_date", "role description": "description",
@@ -301,8 +302,11 @@ def profile_fact(field, profile: ApplicantProfile) -> Resolution:
             return Resolution(reason="Enter this date in the profile as YYYY-MM or YYYY-MM-DD.")
         attr = ROW_ALIASES.get(field.group, {}).get(label)
     else:
-        # "Country Phone Code", and Tencent's "Country/Region/Territory Phone Code".
-        if re.fullmatch(r"country(\s*/\s*region)?(\s*/\s*territory)? phone code", normalized(field.label)) or field.split_phone:
+        # "Country Phone Code", Tencent's "Country/Region/Territory Phone Code", and a picker linked to your calling code (KPMG's
+        # SuccessFactors "Country Code", whose options read "Singapore (+65)").
+        named = normalized(field.label)
+        if (re.fullmatch(r"country(\s*/\s*region)?(\s*/\s*territory)? phone code", named) or field.split_phone
+                or named == "phone country code" and field.kind in CHOICE_KINDS):
             # ponytail: require an explicit separator; use a phone library if unseparated numbers must be parsed.
             if profile.phone_country_code and profile.phone_number:
                 if field.split_phone:
@@ -319,6 +323,8 @@ def profile_fact(field, profile: ApplicantProfile) -> Resolution:
             options = [o for o in field.options if o.endswith(f"({code})")]
             if len(options) == 1:
                 return Resolution(options[0], ref)
+            if any(same_choice(o, code) for o in field.options):
+                return Resolution(code, ref)  # A picker of bare codes ("+65").
             if profile.country:
                 return Resolution(f"{profile.country} ({code})", ref)
             return Resolution(reason="Select the country calling code explicitly.")

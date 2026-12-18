@@ -10,6 +10,7 @@ from core.automation.accounts import login_address
 from core.automation.answers import resolve
 from core.automation.extension_bridge import failure
 from core.automation.models import CHECKING_LOGIN, CREATING_ACCOUNT, NEXT, SAVING_LOGIN, SIGNING_IN, STOP, account_context, canonical_url, normalized
+from core.automation.sites import policy_at
 from core.storage.onepassword import AmbiguousLogins, Login, LoginState
 
 SIGN_IN_HANDOFF = 'Complete employer sign-in or activation in Chromium, then resume. Saved credentials remain in 1Password; an existing authentication attempt will not be repeated.'
@@ -37,6 +38,7 @@ class Account:
     login: Login | None = None
     codes_entered: int = 0  # Authenticator codes typed; a code the site keeps refusing goes to you.
     verification_returned: bool = False  # Already re-entered through the job after email verification.
+    tenant_opened: bool = False  # Already left a sign-in that names no employer for the site's own one for the job's employer.
     # How the site shows you signed in when its sign-in page doesn't say: the Workday request pass asks Workday's API.
     probe: Callable[[], Awaitable[bool]] = page_only
 
@@ -121,6 +123,12 @@ class SignIn:
             self.intervene(run, 'Complete CAPTCHA, MFA or the unfamiliar sign-in form in Chromium, then resume.', 'verification',
                            field_key='account-challenge' if page == 'challenge' else '')
             return STOP
+        url = bridge.binding.url
+        if account_context(url) is None and not self.account.tenant_opened and (own := policy_at(url).tenant_sign_in(url, run.job_url)):
+            self.account.tenant_opened = True
+            bridge.journey.expect()
+            await bridge.page.goto(own, wait_until='domcontentloaded')
+            return NEXT
         context = self.account_site(run, bridge, auth)
         if not context:
             return STOP
